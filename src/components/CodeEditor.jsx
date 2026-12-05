@@ -492,6 +492,22 @@ export default function CodeEditor() {
       }
     }, 'inlineSuggestionVisible');
 
+    // When pressing Enter after a "lucia ..." line or comment prompt, trigger Lucia Ghost Text immediately
+    editor.onKeyUp((e) => {
+      if (e.keyCode === monaco.KeyCode.Enter) {
+        const pos = editor.getPosition();
+        const model = editor.getModel();
+        if (pos && model && pos.lineNumber > 1) {
+          const prevLineText = model.getLineContent(pos.lineNumber - 1).trim();
+          if (/\blucia\b/i.test(prevLineText) || /^(?:\/\/|#|--|\/\*)\s*.{6,}/.test(prevLineText)) {
+            setTimeout(() => {
+              editor.getAction('editor.action.inlineSuggest.trigger')?.run();
+            }, 30);
+          }
+        }
+      }
+    });
+
     // Make Tab indent instead of accepting normal autocomplete when no inline AI Ghost Text is active
     editor.addCommand(monaco.KeyCode.Tab, () => {
       editor.trigger('keyboard', 'tab', {});

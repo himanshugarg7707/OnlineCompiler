@@ -1109,27 +1109,40 @@ export async function getInlineCompletion(prefix, suffix, language, signal) {
       const codeBefore = prefix.slice(-1600);
       const codeAfter = suffix.slice(0, 400);
 
-      // Detect if user wrote a question / instruction in a comment (on current line or line immediately above)
+      // Detect if user wrote a direct "lucia ..." request OR a question/task in a comment
       const prefixLines = prefix.split('\n');
       const currentLine = (prefixLines[prefixLines.length - 1] || '').trim();
       const prevLine = (prefixLines[prefixLines.length - 2] || '').trim();
+      const luciaRegex = /^(?:\/\/|#|--|\/\*|\s)*\blucia\b[:\s,-]*(.+?)(?:\*\/)?$/i;
       const commentRegex = /^(?:\/\/|#|--|\/\*)\s*(.+?)(?:\*\/)?$/;
-      const onCommentLine = commentRegex.test(currentLine) && currentLine.length > 6;
-      const afterCommentLine = !currentLine && commentRegex.test(prevLine) && prevLine.length > 6;
-      const isCommentPrompt = onCommentLine || afterCommentLine;
-      const commentTask = onCommentLine
+
+      const onLuciaLine = luciaRegex.test(currentLine);
+      const afterLuciaLine = !currentLine && luciaRegex.test(prevLine);
+      const isLuciaRequest = onLuciaLine || afterLuciaLine;
+      const luciaTask = onLuciaLine
+        ? currentLine.match(luciaRegex)?.[1]
+        : afterLuciaLine
+        ? prevLine.match(luciaRegex)?.[1]
+        : '';
+
+      const onCommentLine = !isLuciaRequest && commentRegex.test(currentLine) && currentLine.length > 6;
+      const afterCommentLine = !isLuciaRequest && !currentLine && commentRegex.test(prevLine) && prevLine.length > 6;
+      const isCommentPrompt = isLuciaRequest || onCommentLine || afterCommentLine;
+      const commentTask = isLuciaRequest
+        ? luciaTask
+        : onCommentLine
         ? currentLine.match(commentRegex)?.[1]
         : afterCommentLine
         ? prevLine.match(commentRegex)?.[1]
         : '';
 
       const systemPrompt = isCommentPrompt
-        ? `You are an expert ${language || 'programming'} code generator (like GitHub Copilot).
-The developer wrote a question or task inside a comment: "${commentTask}".
-Task: Output ONLY the complete, clean, runnable ${language || 'code'} implementation that answers or fulfills that comment.
+        ? `You are Lucia, an expert ${language || 'programming'} AI coding assistant inside the editor.
+The developer wrote a direct request in their code: "${commentTask}".
+Task: Output ONLY the clean, complete, runnable ${language || 'code'} that fulfills this request.
 Rules:
-1. Output RAW CODE ONLY. Never wrap in markdown, backticks (\`\`\`), or prose.
-2. ${onCommentLine ? 'Start your output with a newline (\\n) so the code appears cleanly below the comment.' : 'Output the code directly at the current indentation.'}
+1. Output RAW CODE ONLY. Never wrap in markdown, backticks (\`\`\`), or conversational prose.
+2. ${(onLuciaLine || onCommentLine) ? 'Start your output with a newline (\\n) so the code appears cleanly below the request line.' : 'Output the code directly at the current indentation.'}
 3. Never repeat existing prefix/suffix code.`
         : `You are an ultra-fast, high-precision code completion engine like GitHub Copilot.
 The developer is coding in ${language || 'programming language'}.
@@ -1140,7 +1153,7 @@ Rules:
 3. Keep suggestions concise: 1 statement, 1 expression, or a short block (max 4 lines).
 4. If the code is already complete or no high-confidence continuation exists, output absolutely nothing.`;
 
-      const prompt = `Code before cursor:\n${codeBefore}\n\n[CURSOR]\n\nCode after cursor:\n${codeAfter}\n\n${isCommentPrompt ? 'Complete implementation for the comment:' : 'Immediate raw code continuation:'}`;
+      const prompt = `Code before cursor:\n${codeBefore}\n\n[CURSOR]\n\nCode after cursor:\n${codeAfter}\n\n${isCommentPrompt ? 'Code fulfilling the request:' : 'Immediate raw code continuation:'}`;
 
       const result = await requestGemini(
         systemPrompt,
@@ -1148,7 +1161,7 @@ Rules:
         apiKey,
         {
           temperature: isCommentPrompt ? 0.2 : 0.1,
-          maxOutputTokens: isCommentPrompt ? 600 : 160,
+          maxOutputTokens: isLuciaRequest ? 800 : isCommentPrompt ? 600 : 160,
           signal,
           isChat: false,
         }
