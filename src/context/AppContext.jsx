@@ -2509,15 +2509,58 @@ export function AppProvider({ children }) {
 
       let effectiveStdin = state.stdin;
 
-      // Auto Input Detection on Run (ignore commented-out lines)
-      const codeWithoutComments = codeToRun
+      // Auto Input Detection on Run (only when code actually calls an input-reading function, ignoring comments & strings)
+      const activeLangId = state.detectedLanguage?.id || activeFile?.language?.id || 71;
+      const sanitizedCode = codeToRun
         .replace(/\/\/.*$/gm, '')
         .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/#.*$/gm, '');
-      const expectsInput =
-        /Scanner\s*\(\s*System\.in\s*\)|new\s+BufferedReader\s*\(\s*new\s+InputStreamReader\s*\(\s*System\.in|System\.in\.read|cin\s*>>|scanf\s*\(|input\s*\(|readline\s*\(|readLine\s*\(|fmt\.Scan|fgets\s*\(\s*STDIN|gets\s*\(|<STDIN>|prompt\s*\(/.test(
-          codeWithoutComments
-        );
+        .replace(/#.*$/gm, '')
+        .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+
+      const expectsInput = (() => {
+        if (activeLangId === 62) {
+          // Java: only if Scanner/System.in or BufferedReader/Console actually reads input (avoid Iterator.next() false positives)
+          const hasScanner = /\bScanner\b/.test(sanitizedCode) && /\bSystem\.in\b/.test(sanitizedCode);
+          const hasBufferedReader = /\bBufferedReader\b/.test(sanitizedCode) && /\bSystem\.in\b/.test(sanitizedCode);
+          return (
+            (hasScanner && /\.\s*(?:next|nextLine|nextInt|nextDouble|nextFloat|nextLong|nextShort|nextByte|nextBoolean|hasNext\w*)\s*\(/.test(sanitizedCode)) ||
+            (hasBufferedReader && /\.\s*readLine\s*\(/.test(sanitizedCode)) ||
+            /\bSystem\.in\.read\s*\(/.test(sanitizedCode) ||
+            /\bSystem\.console\s*\(\s*\)\s*\.\s*read(?:Line|Password)\s*\(/.test(sanitizedCode)
+          );
+        }
+        if (activeLangId === 71) {
+          return /\binput\s*\(|\bsys\.stdin\.(?:read|readline|readlines)\b/.test(sanitizedCode);
+        }
+        if (activeLangId === 50 || activeLangId === 54) {
+          return /\b(?:std::)?cin\s*>>|\b(?:std::)?getline\s*\(\s*(?:std::)?cin\b|\b(?:scanf|getchar|gets)\s*\(|\bfgets\s*\([^,]+,[^,]+,\s*stdin\s*\)/.test(sanitizedCode);
+        }
+        if (activeLangId === 63 || activeLangId === 74) {
+          return /\bprompt\s*\(|\breadlineSync\.|\bcreateInterface\s*\(|\bfs\.readFileSync\s*\(\s*0\b/.test(sanitizedCode);
+        }
+        if (activeLangId === 60) {
+          return /\bfmt\.Scan(?:f|ln)?\s*\(|\bbufio\.New(?:Reader|Scanner)\s*\(\s*os\.Stdin\s*\)/.test(sanitizedCode);
+        }
+        if (activeLangId === 73) {
+          return /\.\s*read_line\s*\(|\bio::stdin\s*\(/.test(sanitizedCode);
+        }
+        if (activeLangId === 51) {
+          return /\bConsole\.Read(?:Line|Key)?\s*\(/.test(sanitizedCode);
+        }
+        if (activeLangId === 78) {
+          return /\breadln(?:OrNull)?\s*\(|\breadLine\s*\(|\.\s*(?:next|nextLine|nextInt|nextDouble|nextLong)\s*\(/.test(sanitizedCode);
+        }
+        if (activeLangId === 83) {
+          return /\breadLine\s*\(/.test(sanitizedCode);
+        }
+        if (activeLangId === 72) {
+          return /\bgets\b|\bSTDIN\.read\b/.test(sanitizedCode);
+        }
+        if (activeLangId === 68) {
+          return /\bfgets\s*\(\s*STDIN\b|\breadline\s*\(/.test(sanitizedCode);
+        }
+        return false;
+      })();
 
       if (expectsInput && (!effectiveStdin || !effectiveStdin.trim())) {
         if (state.config?.autoGenerateInput === false) {
@@ -2555,6 +2598,11 @@ export function AppProvider({ children }) {
 
         dispatch({ type: 'SET_STDIN', payload: effectiveStdin });
         showToast('Auto-generated input for code execution 💡');
+      }
+
+      // Always switch back to normal Output tab for standard execution so user isn't stuck on Interactive tab
+      if (state.terminalTab === 'interactive' || state.terminalTab === 'input') {
+        dispatch({ type: 'SET_TERMINAL_TAB', payload: 'output' });
       }
 
       const runId = ++executionRunIdRef.current;
