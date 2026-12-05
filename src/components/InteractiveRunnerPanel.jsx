@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { apiFetch, apiUrl } from '../services/apiClient';
-import { Play, Square, Send, Terminal } from 'lucide-react';
+import { Play, Square, Terminal } from 'lucide-react';
 
 export default function InteractiveRunnerPanel() {
   const { state, dispatch } = useApp();
@@ -87,10 +87,17 @@ export default function InteractiveRunnerPanel() {
   }, [sessionId, dispatch]);
 
   useEffect(() => {
-    const onAutoStart = () => handleStart();
+    const onAutoStart = () => {
+      window.__fullcodePendingInteractiveRun = false;
+      handleStart();
+    };
     const onForceStop = () => handleStop();
     window.addEventListener('fullcode-start-interactive-run', onAutoStart);
     window.addEventListener('fullcode-stop-execution', onForceStop);
+    if (window.__fullcodePendingInteractiveRun) {
+      window.__fullcodePendingInteractiveRun = false;
+      handleStart();
+    }
     return () => {
       window.removeEventListener('fullcode-start-interactive-run', onAutoStart);
       window.removeEventListener('fullcode-stop-execution', onForceStop);
@@ -102,22 +109,23 @@ export default function InteractiveRunnerPanel() {
     if (!sessionId || !running) return;
     const val = stdinLine;
     setStdinLine('');
-    appendLine('stdin', `> ${val}\n`);
+    appendLine('stdin', `${val}\n`);
     await apiFetch(`/api/execute/interactive/input/${sessionId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ input: val }),
     });
+    inputRef.current?.focus();
   };
 
   return (
-    <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px', height: '100%' }}>
+    <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px', height: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Terminal size={15} color="var(--accent-cyan, #4cd7f6)" />
-          <strong style={{ fontSize: '13px', color: 'var(--text-primary)' }}>Live Interactive Stdin Console</strong>
+          <strong style={{ fontSize: '12.5px', color: 'var(--text-primary)' }}>VS Code-Style Interactive Terminal</strong>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Real-time streaming stdout & live input() / Scanner prompts
+            {running ? '● Running — type directly below and press Enter' : 'Click Run or Start to stream output & type live input'}
           </span>
         </div>
         <div style={{ display: 'flex', gap: '6px' }}>
@@ -125,15 +133,15 @@ export default function InteractiveRunnerPanel() {
             type="button"
             onClick={handleStart}
             disabled={running}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 12px', borderRadius: '6px', border: 'none', background: 'var(--accent-green, #4edea3)', color: '#06131c', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer', opacity: running ? 0.6 : 1 }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 11px', borderRadius: '6px', border: 'none', background: 'var(--accent-green, #4edea3)', color: '#06131c', fontWeight: 700, fontSize: '11.5px', cursor: 'pointer', opacity: running ? 0.6 : 1 }}
           >
-            <Play size={12} fill="currentColor" /> {running ? 'Running…' : 'Start Interactive'}
+            <Play size={12} fill="currentColor" /> {running ? 'Running…' : 'Run Interactive'}
           </button>
           {running && (
             <button
               type="button"
               onClick={handleStop}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '6px', border: '1px solid rgba(248,81,73,0.5)', background: 'rgba(248,81,73,0.16)', color: '#ffb4ab', fontWeight: 600, fontSize: '11.5px', cursor: 'pointer' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(248,81,73,0.5)', background: 'rgba(248,81,73,0.16)', color: '#ffb4ab', fontWeight: 600, fontSize: '11.5px', cursor: 'pointer' }}
             >
               <Square size={11} /> Stop
             </button>
@@ -141,42 +149,64 @@ export default function InteractiveRunnerPanel() {
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: '110px', padding: '10px', borderRadius: '8px', background: 'var(--bg-primary)', border: '1px solid var(--border-primary)', fontFamily: 'var(--font-mono)', fontSize: '12px', overflowY: 'auto', whiteSpace: 'pre-wrap' }}>
-        {lines.length === 0 ? (
-          <span style={{ color: 'var(--text-muted)' }}>Click &quot;Start Interactive&quot; to stream output live and type stdin responses as prompts appear.</span>
-        ) : (
-          lines.map((l, i) => (
-            <span
-              key={i}
+      {/* Unified VS Code-style Terminal Surface (click anywhere to type directly inline!) */}
+      <div
+        onClick={() => inputRef.current?.focus()}
+        style={{
+          flex: 1,
+          minHeight: '120px',
+          padding: '10px 12px',
+          borderRadius: '10px',
+          background: '#080d18',
+          border: `1px solid ${running ? 'rgba(76, 215, 246, 0.45)' : 'var(--border-primary)'}`,
+          fontFamily: 'var(--font-mono)',
+          fontSize: '12.5px',
+          lineHeight: 1.55,
+          overflowY: 'auto',
+          whiteSpace: 'pre-wrap',
+          cursor: 'text',
+        }}
+      >
+        {lines.length === 0 && !running && (
+          <span style={{ color: 'var(--text-muted)' }}>
+            Ready. Click &quot;Run Interactive&quot; (or turn off Auto-Generate Input and click Run) to type live input directly in this terminal.
+          </span>
+        )}
+        {lines.map((l, i) => (
+          <span
+            key={i}
+            style={{
+              color:
+                l.type === 'stderr' ? '#ffb4ab' : l.type === 'stdin' ? '#4cd7f6' : l.type === 'exit' ? '#8c909f' : '#e6edf3',
+            }}
+          >
+            {l.text}
+          </span>
+        ))}
+        {running && (
+          <form onSubmit={handleSendInput} style={{ display: 'inline-flex', alignItems: 'center', width: '100%', marginTop: '2px' }}>
+            <span style={{ color: '#4edea3', marginRight: '6px', userSelect: 'none' }}>❯</span>
+            <input
+              ref={inputRef}
+              type="text"
+              value={stdinLine}
+              onChange={(e) => setStdinLine(e.target.value)}
+              placeholder="type input & press Enter..."
+              autoFocus
               style={{
-                color:
-                  l.type === 'stderr' ? '#ffb4ab' : l.type === 'stdin' ? '#4cd7f6' : l.type === 'exit' ? '#8c909f' : '#e6edf3',
+                flex: 1,
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                color: '#4cd7f6',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '12.5px',
+                padding: 0,
               }}
-            >
-              {l.text}
-            </span>
-          ))
+            />
+          </form>
         )}
       </div>
-
-      <form onSubmit={handleSendInput} style={{ display: 'flex', gap: '6px' }}>
-        <input
-          ref={inputRef}
-          type="text"
-          value={stdinLine}
-          onChange={(e) => setStdinLine(e.target.value)}
-          disabled={!running}
-          placeholder={running ? 'Type input and press Enter…' : 'Start interactive session to send stdin…'}
-          style={{ flex: 1, padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)', fontSize: '12px' }}
-        />
-        <button
-          type="submit"
-          disabled={!running}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '12px', cursor: 'pointer' }}
-        >
-          <Send size={12} /> Send
-        </button>
-      </form>
     </div>
   );
 }

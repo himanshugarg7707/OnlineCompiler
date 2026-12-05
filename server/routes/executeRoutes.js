@@ -174,8 +174,12 @@ router.post('/interactive/start', async (req, res) => {
       cmd = 'node';
       args = [src];
     } else if (languageId === 62) {
-      const classMatch = code.match(/\b(?:public\s+)?class\s+([A-Za-z0-9_$]+)/);
-      const className = classMatch?.[1] || (filename?.replace(/\.java$/, '') || 'Main');
+      const mainClassMatch = code.match(/\b(?:public\s+)?class\s+([A-Za-z0-9_$]+)\b[^{]*\{[^}]*?\b(?:public\s+)?(?:static\s+)?void\s+main\b/s);
+      const publicClassMatch = code.match(/\bpublic\s+class\s+([A-Za-z0-9_$]+)/);
+      const className =
+        mainClassMatch?.[1] ||
+        publicClassMatch?.[1] ||
+        (/\bclass\s+Main\b/.test(code) ? 'Main' : (filename?.replace(/\.java$/, '') || 'Main'));
       const srcPath = path.join(tempDir, `${className}.java`);
       fs.writeFileSync(srcPath, code, 'utf8');
       const jarPaths = [];

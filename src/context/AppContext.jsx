@@ -2518,12 +2518,13 @@ export function AppProvider({ children }) {
       if (expectsInput && (!effectiveStdin || !effectiveStdin.trim())) {
         if (state.config?.autoGenerateInput === false) {
           if (isLocalEnvironment()) {
+            window.__fullcodePendingInteractiveRun = true;
             dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false });
             dispatch({ type: 'SET_TERMINAL_TAB', payload: 'interactive' });
-            showToast('Live Terminal Input active — type your input below ⌨️');
+            showToast('Live Terminal active — type your input directly in the terminal ⌨️');
             setTimeout(() => {
               window.dispatchEvent(new CustomEvent('fullcode-start-interactive-run'));
-            }, 60);
+            }, 40);
             return;
           }
           dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false });
