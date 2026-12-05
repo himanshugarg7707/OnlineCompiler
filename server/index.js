@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
@@ -11,6 +12,8 @@ import terminalRoutes from './routes/terminalRoutes.js';
 import fsRoutes from './routes/fsRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
+import assessmentRoutes from './routes/assessmentRoutes.js';
+import { createAccountProxy } from './accountProxy.js';
 import authRoutes from './routes/authRoutes.js';
 import { seedSampleDatabases } from './dbManager.js';
 import { checkWorkspaceDatabase, isWorkspaceDatabaseConfigured } from './workspaceStore.js';
@@ -19,40 +22,78 @@ import { isHostedEnvironment, localMachineOnly } from './hostedMode.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const distPath = path.resolve(__dirname, '../dist');
+// Vite projects commonly keep machine-specific secrets in .env.local. The
+// regular .env and process environment retain precedence when a value exists.
+dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
+const distPath = process.env.FULLCODE_STATIC_DIR || path.resolve(__dirname, '../dist');
 
 const app = express();
 const PORT = process.env.PORT || 5001;
-const allowedOrigins = String(process.env.CORS_ORIGIN || (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5173'))
+const hosted = isHostedEnvironment();
+const allowedOrigins = String(process.env.CORS_ORIGIN || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
 // Middleware
-app.set('trust proxy', process.env.TRUST_PROXY === 'false' ? false : process.env.NODE_ENV === 'production' ? 1 : false);
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY === 'false' ? false : hosted && process.env.NODE_ENV === 'production' ? 1 : false);
+const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+const loopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+app.use((req, res, next) => {
+  const host = req.get('host');
+  const origin = req.get('origin');
+  if (!hosted && !loopbackHost.test(host || '')) {
+    return res.status(403).json({ success: false, error: 'The desktop service requires a loopback host.' });
+  }
+  if (origin !== undefined) {
+    const isHttpsOrigin = /^https:\/\/[^/]+$/i.test(origin);
+    const isDeploymentOrigin = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:vercel\.app|onrender\.com)$/i.test(origin);
+    const allowed = hosted
+      ? (
+        origin === `https://${host}` ||
+        loopbackOrigin.test(origin) ||
+        isDeploymentOrigin ||
+        (origin !== 'null' && allowedOrigins.includes(origin)) ||
+        (allowedOrigins.length === 0 && isHttpsOrigin)
+      )
+      : (
+        loopbackOrigin.test(origin) ||
+        origin === 'null' ||
+        origin.startsWith('file://') ||
+        origin.startsWith('app://')
+      );
+    if (!allowed) return res.status(403).json({ success: false, error: 'Origin is not allowed.' });
+  }
+  return next();
+});
 app.use(cors({
-  origin(origin, callback) {
-    const allowed = !origin
-      || origin.startsWith('http://localhost')
-      || origin.startsWith('http://127.0.0.1')
-      || allowedOrigins.length === 0
-      || allowedOrigins.includes(origin);
-    callback(allowed ? null : new Error('This origin is not allowed to access the compiler API.'), allowed);
-  },
+  origin: true,
   credentials: true,
   allowedHeaders: ['Content-Type'],
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 }));
-app.use(express.json({ limit: process.env.API_BODY_LIMIT || '50mb' }));
-app.use(express.urlencoded({ extended: true }));
+const localBody = express.json({ limit: process.env.API_BODY_LIMIT || '50mb' });
+app.use(['/api', '/auth', '/workspaces', '/ai', '/collab', '/fs', '/execute', '/terminal', '/db'], (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  return next();
+});
+
+// Local account requests use the shared service unless a local account database is configured.
+const accountApi = process.env.ACCOUNT_API_URL ||
+  (!hosted && !isWorkspaceDatabaseConfigured() ? 'https://onlinecompiler-api.onrender.com' : '');
+if (!hosted && accountApi) {
+  app.use(['/api/auth', '/api/workspaces', '/api/assessments'], createAccountProxy(accountApi));
+}
 
 // Healthcheck
-app.get(['/api/health', '/health'], async (req, res) => {
+app.get(['/api/health', '/health', '/api/ready', '/ready'], async (req, res) => {
   const workspaceDatabase = isWorkspaceDatabaseConfigured()
     ? await checkWorkspaceDatabase()
     : { configured: false, connected: false };
-  res.json({
-    status: 'ok',
+  const unavailable = req.path.endsWith('/ready') && !workspaceDatabase.connected;
+  res.set('Cache-Control', 'no-store').status(unavailable ? 503 : 200).json({
+    status: unavailable ? 'unavailable' : 'ok',
     timestamp: new Date().toISOString(),
     service: 'Full Code Backend',
     workspaceDatabase,
@@ -60,14 +101,19 @@ app.get(['/api/health', '/health'], async (req, res) => {
 });
 
 // Routes - supports both /api/xxx and /xxx for seamless Vercel serverless proxy routing
-app.use(['/api/db', '/db'], localMachineOnly, dbRoutes);
-app.use(['/api/execute', '/execute'], executeRoutes);
-app.use(['/api/terminal', '/terminal'], localMachineOnly, terminalRoutes);
-app.use(['/api/collab', '/collab'], collabRoutes);
-app.use(['/api/fs', '/fs'], localMachineOnly, fsRoutes);
-app.use(['/api/auth', '/auth'], authRoutes);
+app.use(['/api/db', '/db'], localMachineOnly, localBody, dbRoutes);
+app.use(['/api/execute', '/execute'], ...(hosted ? [] : [localBody]), executeRoutes);
+app.use(['/api/terminal', '/terminal'], localMachineOnly, localBody, terminalRoutes);
+app.use(['/api/collab', '/collab'], express.json({ limit: '512kb' }), collabRoutes);
+app.use(['/api/fs', '/fs'], localMachineOnly, localBody, fsRoutes);
+app.use(['/api/auth', '/auth'], express.json({ limit: '16kb' }), authRoutes);
+app.use('/api/assessments', assessmentRoutes);
 app.use(['/api/workspaces', '/workspaces'], workspaceRoutes);
 app.use(['/api/ai', '/ai'], aiRoutes);
+
+app.use(['/api', '/auth', '/workspaces', '/db', '/execute', '/terminal', '/fs', '/collab', '/ai'], (_req, res) => {
+  res.status(404).json({ success: false, error: 'API route not found.' });
+});
 
 // Static frontend serving for production desktop/web distributions
 if (fs.existsSync(distPath)) {
@@ -75,9 +121,6 @@ if (fs.existsSync(distPath)) {
   // In Express 5, use fallback middleware (avoids PathError from app.get('*'))
   app.use((req, res, next) => {
     if (req.method !== 'GET') return next();
-    if (req.path.startsWith('/api') || req.path.startsWith('/db') || req.path.startsWith('/execute') || req.path.startsWith('/health')) {
-      return next();
-    }
     const indexPath = path.join(distPath, 'index.html');
     if (fs.existsSync(indexPath)) {
       return res.sendFile(indexPath);
@@ -92,21 +135,22 @@ app.use((error, _req, res, next) => {
   if (status >= 500) console.error('[API] Unhandled request error:', error);
   return res.status(status).json({
     success: false,
-    error: status === 500 ? 'The server could not complete this request.' : (error.message || 'Invalid request.'),
+    error: status === 500 ? 'The server could not complete this request.' :
+      status === 413 ? 'Request exceeds the allowed size.' : 'Invalid request.',
   });
 });
 
 // Seed sample databases and start server for local dev
 if (!process.env.VERCEL) {
-  if (!isHostedEnvironment()) {
+  if (!hosted) {
     seedSampleDatabases().catch((err) => console.warn('Database seed skipped:', err.message));
   }
   if (isWorkspaceDatabaseConfigured()) {
     runMigrations().catch((err) => console.error('Database migration unavailable; local compiler features remain online:', err.message));
   }
-  app.listen(PORT, () => {
-    console.log(`🚀 Full Code Backend Server running on port ${PORT}`);
-    console.log('🗄️ Multi-Database Manager active at /api/db');
+  const address = hosted ? '0.0.0.0' : '127.0.0.1';
+  app.listen(PORT, address, () => {
+    console.log(`Full Code ${hosted ? 'hosted' : 'local'} API listening on ${address}:${PORT}`);
   });
 }
 

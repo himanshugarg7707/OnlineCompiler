@@ -2586,3 +2586,101 @@
   border-radius: 4px;
   text-transform: uppercase;
 }
+
+.assignment-review { margin-top: 1.5rem; }
+.assignment-review-item { border: 1px solid var(--border-color); border-radius: 8px; margin: .7rem 0; padding: .75rem; }
+.assignment-review-item summary { cursor: pointer; }
+.assignment-review-item h4 { margin-top: .8rem; }
+.assignment-review-item pre { overflow: auto; max-height: 24rem; padding: .75rem; background: var(--bg-secondary); }
+.assessment-error { color: var(--accent-red, #fb7185); margin: .6rem 1rem; }
+
+/* ─── Exam Confirmation & Alert Modals ──────────────────────────────────── */
+.exam-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(6, 10, 18, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.exam-modal-box {
+  width: 100%;
+  max-width: 440px;
+  background: var(--bg-secondary, #161b22);
+  border: 1px solid var(--border-primary, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  padding: 1.5rem;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  color: var(--text-primary, #f0f6fc);
+}
+
+.exam-modal-box.warning {
+  border-color: rgba(248, 81, 73, 0.55);
+}
+
+.exam-modal-box h3 {
+  margin: 0 0 0.6rem 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.exam-modal-box p {
+  margin: 0 0 1.25rem 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary, #8b949e);
+}
+
+.modal-btn-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.btn-modal-cancel,
+.btn-modal-primary,
+.btn-modal-danger {
+  padding: 0.55rem 1.1rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.btn-modal-cancel {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: var(--text-primary, #e6edf3);
+}
+
+.btn-modal-cancel:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.btn-modal-primary {
+  background: linear-gradient(135deg, #2ea043, #238636);
+  color: #fff;
+}
+
+.btn-modal-primary:hover {
+  filter: brightness(1.1);
+}
+
+.btn-modal-danger {
+  background: rgba(248, 81, 73, 0.18);
+  border-color: rgba(248, 81, 73, 0.5);
+  color: #ff7b72;
+}
+
+.btn-modal-danger:hover {
+  background: rgba(248, 81, 73, 0.3);
+}

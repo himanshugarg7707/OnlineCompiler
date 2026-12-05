@@ -1,3 +1,4 @@
+import { openWebPreview } from './webPreview';
 // Code Execution Engine
 // Uses WebAssembly Pyodide for Python (with full NumPy support)
 // Uses In-Browser runner for JavaScript
@@ -605,6 +606,10 @@ async function pistonExecute(code, languageId, stdin = '') {
  * Cloud execution with Judge0 CE (fast primary) → Piston (fast secondary) → Godbolt (tertiary) → Wandbox (quaternary)
  */
 async function cloudExecuteWithFallback(code, languageId, stdin) {
+  const usesJavaThreads =
+    languageId === 62 &&
+    /\b(?:Thread|Runnable|ExecutorService|Executors|CompletableFuture|ForkJoinPool|Callable)\b/.test(code);
+
   // 1. Try Judge0 CE first (Fastest: ~1-1.5s roundtrip vs 5-8s)
   try {
     const judge0Res = await judge0CeExecute(code, languageId, stdin);
@@ -618,21 +623,29 @@ async function cloudExecuteWithFallback(code, languageId, stdin) {
     const pistonRes = await pistonExecute(code, languageId, stdin);
     if (pistonRes) return pistonRes;
   } catch (err) {
-    console.warn('Piston failed:', err.message, '— trying Godbolt fallback');
+    console.warn('Piston failed:', err.message, '— trying Godbolt/Wandbox fallback');
   }
 
-  // 3. Try Godbolt Compiler Explorer
+  // 3. Try Godbolt Compiler Explorer (skip if Java threading, since Godbolt's sandbox blocks native thread creation)
   const godboltCompiler = GODBOLT_COMPILERS[languageId];
-  if (godboltCompiler) {
+  let godboltThreadError = null;
+  if (godboltCompiler && !usesJavaThreads) {
     try {
       const result = await godboltExecute(code, godboltCompiler, languageId, stdin);
-      if (result) return result;
+      if (result) {
+        const errText = `${result.error || ''}\n${result.output || ''}`;
+        if (/unable to create native thread|Failed to start the native thread/i.test(errText)) {
+          godboltThreadError = result;
+        } else {
+          return result;
+        }
+      }
     } catch (err) {
       console.warn('Godbolt failed:', err.message, '— trying Wandbox fallback');
     }
   }
 
-  // 4. Try Wandbox fallback
+  // 4. Try Wandbox fallback (supports multi-threaded Java)
   const wandboxCompiler = WANDBOX_COMPILERS[languageId];
   if (wandboxCompiler) {
     try {
@@ -642,6 +655,8 @@ async function cloudExecuteWithFallback(code, languageId, stdin) {
       console.warn('Wandbox also failed:', err.message);
     }
   }
+
+  if (godboltThreadError) return godboltThreadError;
 
   // All APIs failed — show clear error instead of fake output
   return executionUnavailable(languageId);
@@ -761,14 +776,17 @@ async function godboltExecute(code, compilerInfo, languageId, stdin) {
 async function wandboxExecute(code, compiler, languageId, stdin) {
   const startTime = performance.now();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 12000);
+  const timeoutId = setTimeout(() => controller.abort(), 35000);
+
+  // Wandbox compiles prog.java, so 'public class Main' throws error that class Main is public and must be in Main.java
+  const sourceCode = languageId === 62 ? code.replace(/\bpublic\s+class\s+Main\b/g, 'class Main') : code;
 
   try {
     const response = await fetch('https://wandbox.org/api/compile.json', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        code,
+        code: sourceCode,
         compiler,
         stdin: stdin || '',
         save: false,
@@ -964,17 +982,12 @@ function launchHtmlInBrowser(htmlCode, allFiles = []) {
       }
     }
 
-    // Create a Blob HTML URL
-    const blob = new Blob([finalHtml], { type: 'text/html;charset=utf-8' });
-    const previewUrl = URL.createObjectURL(blob);
-
-    // Open in a new tab
-    const newWindow = window.open(previewUrl, '_blank');
+    openWebPreview(finalHtml);
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(3);
 
     return {
       success: true,
-      output: `🚀 Live HTML preview launched in a new browser tab!\n\n🌐 Page URL:\n${previewUrl}\n\n✨ Status: Opened in a new browser tab.\nTip: Edit your HTML/CSS and click 'Run' again to re-render in a new tab.`,
+      output: 'HTML preview opened in a new tab.',
       error: null,
       time: elapsed,
       memory: 0,
@@ -1022,14 +1035,12 @@ ${cssCode}
 </body>
 </html>`;
 
-    const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
-    const previewUrl = URL.createObjectURL(blob);
-    window.open(previewUrl, '_blank');
+    openWebPreview(fullHtml);
     const elapsed = ((performance.now() - startTime) / 1000).toFixed(3);
 
     return {
       success: true,
-      output: `🎨 CSS Preview launched in a new browser tab!\n\n🌐 Preview URL:\n${previewUrl}`,
+      output: 'CSS preview opened in a new tab.',
       error: null,
       time: elapsed,
       memory: 0,

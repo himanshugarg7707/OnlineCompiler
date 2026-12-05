@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Editor from '@monaco-editor/react';
+import PublishedAssessments from '../components/PublishedAssessments';
+import { assessmentLink, assessmentRequest } from '../services/assessmentService';
+import { getVerifiedUserId } from '../services/authService';
 import { useApp } from '../context/AppContext';
 import {
   extractTextFromPdf,
@@ -10,8 +13,6 @@ import {
   clearActiveExam,
   recordExamResult,
   getSampleQuestionPapers,
-  generateExamShareUrl,
-  decodeExamShareUrl,
   generateRandomTestCode,
   getLockedLineRange,
   saveCreatedExam,
@@ -65,7 +66,18 @@ const SUPPORTED_LANGS = [
 ];
 
 export default function ExamTestPage() {
-  const { dispatch } = useApp();
+  const { dispatch, state } = useApp();
+  const account = state.activeUser?.id === getVerifiedUserId() ? state.activeUser : null;
+  const canAuthor = account?.canAuthorAssessments === true;
+  const [publicationStatus, setPublicationStatus] = useState('Loading assessment…');
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState('');
+  const [submissionError, setSubmissionError] = useState('');
+  const [publicationRevision, setPublicationRevision] = useState(0);
+  const [publishedKind, setPublishedKind] = useState('exam');
+  const [attempt, setAttempt] = useState(() => loadActiveExam()?.attempt || null);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   // Mode in Setup: 'creator' | 'pdf' | 'library'
   const [setupMode, setSetupMode] = useState('creator');
@@ -84,11 +96,6 @@ export default function ExamTestPage() {
 
   // Primary Exam Data
   const [examData, setExamData] = useState(() => {
-    // Check if shared URL in hash
-    if (typeof window !== 'undefined' && window.location.hash.includes('exam-share=')) {
-      const decoded = decodeExamShareUrl(window.location.hash);
-      if (decoded) return decoded;
-    }
     const saved = loadActiveExam();
     if (saved?.examData) return saved.examData;
     // Default to rich sample exam with MCQs, Java 26 locked lines & diagrams
@@ -97,10 +104,12 @@ export default function ExamTestPage() {
 
   // Phases: 'setup' | 'unlock-gate' | 'active' | 'results'
   const [phase, setPhase] = useState(() => {
-    if (typeof window !== 'undefined' && window.location.hash.includes('exam-share=')) {
-      return 'unlock-gate';
-    }
     const saved = loadActiveExam();
+    const hash = window.location.hash;
+    if (hash.startsWith('#exam-id=') || /^#exam(?:-share)?=/.test(hash)) {
+      return saved?.examData?.publicationId && hash === `#exam-id=${saved.examData.publicationId}` && !saved.submitted
+        ? 'active' : 'link';
+    }
     if (saved && !saved.submitted) return 'active';
     return 'setup';
   });
@@ -154,7 +163,7 @@ export default function ExamTestPage() {
   const [secondsRemaining, setSecondsRemaining] = useState(() => {
     const saved = loadActiveExam();
     if (saved && saved.secondsRemaining !== undefined) return saved.secondsRemaining;
-    return (examData?.durationMinutes || 45) * 60;
+    return (examData?.durationMinutes ?? 45) * 60;
   });
 
   // Test Runner state
@@ -195,6 +204,7 @@ export default function ExamTestPage() {
   // Image zoom lightbox
   const [zoomedImage, setZoomedImage] = useState(null);
 
+  const isAssignment = examData?.kind === 'assignment';
   const activeQuestion = examData?.questions?.[currentQIndex] || null;
   const activeLangKey = selectedLangs[activeQuestion?.id] || activeQuestion?.language || 'java';
   const activeLangObj = SUPPORTED_LANGS.find((l) => l.key === activeLangKey) || SUPPORTED_LANGS[3];
@@ -217,26 +227,47 @@ export default function ExamTestPage() {
     lockedRangeRef.current = currentLockedRange;
   }, [currentLockedRange]);
 
-  // ─── Listen for URL hash changes (#exam-share=...) ─────────────────────────
   useEffect(() => {
-    const handleHashCheck = () => {
-      if (typeof window === 'undefined') return;
-      const hash = window.location.hash || '';
-      if (hash.includes('exam-share=')) {
-        const decoded = decodeExamShareUrl(hash);
-        if (decoded) {
-          setExamData(decoded);
-          setSelectedDuration(decoded.durationMinutes || 45);
-          setStrictnessLimit(decoded.strictnessLimit ?? 3);
-          setPhase('unlock-gate');
-          setUnlockError('');
-        }
+    let controller;
+    const handleAssessmentLink = async () => {
+      controller?.abort();
+      const hash = window.location.hash;
+      if (hash.startsWith('#exam-share=') || hash.startsWith('#exam=')) {
+        setPublicationStatus('Ask the author to publish a new link from Exam Creator Studio.');
+        setPhase('link');
+        return;
+      }
+      if (!hash.startsWith('#exam-id=')) return;
+      const id = hash.slice('#exam-id='.length);
+      const saved = loadActiveExam();
+      if (saved?.examData?.publicationId === id && !saved.submitted) {
+        setPhase('active');
+        return;
+      }
+      controller = new AbortController();
+      const { signal } = controller;
+      setPublicationStatus('Loading assessment…');
+      setPhase('link');
+      try {
+        const { assessment } = await assessmentRequest(`/${encodeURIComponent(id)}`, undefined, signal);
+        if (signal.aborted) return;
+        setExamData(assessment);
+        setSelectedDuration(assessment.durationMinutes ?? 45);
+        setStrictnessLimit(assessment.strictnessLimit ?? 3);
+        setPublicationStatus('');
+        setUnlockError('');
+        setUnlockCodeInput('');
+        setPhase('unlock-gate');
+      } catch (error) {
+        if (!signal.aborted) setPublicationStatus(error.message);
       }
     };
-
-    handleHashCheck();
-    window.addEventListener('hashchange', handleHashCheck);
-    return () => window.removeEventListener('hashchange', handleHashCheck);
+    handleAssessmentLink();
+    window.addEventListener('hashchange', handleAssessmentLink);
+    return () => {
+      controller?.abort();
+      window.removeEventListener('hashchange', handleAssessmentLink);
+    };
   }, []);
 
   // ─── Save active session periodically ─────────────────────────────────────
@@ -253,11 +284,13 @@ export default function ExamTestPage() {
         violationsList,
         secondsRemaining,
         submitted: false,
+        attempt,
       });
     }
   }, [
     phase,
     examData,
+    attempt,
     candidateName,
     unlockedWithCode,
     answers,
@@ -270,7 +303,7 @@ export default function ExamTestPage() {
 
   // ─── Proctored Tab-Switch Anti-Cheat Detection ────────────────────────────
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (phase !== 'active' || isAssignment) return;
 
     const handleViolationDetected = (reason) => {
       const timestamp = new Date().toLocaleTimeString();
@@ -304,7 +337,7 @@ export default function ExamTestPage() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [phase, strictnessLimit]);
+  }, [phase, strictnessLimit, isAssignment]);
 
   // ─── Countdown Timer ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -327,7 +360,7 @@ export default function ExamTestPage() {
 
   // ─── Anti-Cheat Keyboard Shortcut Blocker ──────────────────────────────────
   useEffect(() => {
-    if (phase !== 'active') return;
+    if (phase !== 'active' || isAssignment) return;
 
     const showBlockedToast = (shortcutName) => {
       setBlockedShortcutToast(`⚠️ "${shortcutName}" blocked during proctored exam`);
@@ -420,7 +453,7 @@ export default function ExamTestPage() {
       document.removeEventListener('contextmenu', handleContextMenu, true);
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
     };
-  }, [phase]);
+  }, [phase, isAssignment]);
 
   // ─── Monaco Locked Lines Highlighting & Event Hook ───────────────────────
   const triggerLockWarning = (start, end) => {
@@ -538,7 +571,11 @@ export default function ExamTestPage() {
   // ─── Candidate Unlock Gate Logic ──────────────────────────────────────────
   const handleUnlockExam = (e) => {
     e?.preventDefault();
-    if (!candidateName.trim() || candidateName.trim().length < 2) {
+    if (isAssignment && !account) {
+      setUnlockError('Sign in to submit this assignment.');
+      return;
+    }
+    if (!isAssignment && (!candidateName.trim() || candidateName.trim().length < 2)) {
       setUnlockError('Please enter your full name or candidate username.');
       return;
     }
@@ -557,17 +594,28 @@ export default function ExamTestPage() {
       // ignore
     }
 
-    setUnlockedWithCode(enteredCode || expectedCode || 'OPEN-ACCESS');
+    if (isAssignment) {
+      setCandidateName(account.username);
+      setAttempt({ id: crypto.randomUUID(), userId: account.id });
+    }
+    setAnswers(Object.fromEntries(examData.questions.map((q) => [
+      q.id, q.type === 'mcq' ? '' : (typeof q.starterCode === 'string' ? q.starterCode : q.starterCode?.[q.language || 'java'] || ''),
+    ])));
+    setSelectedLangs(Object.fromEntries(examData.questions.map((q) => [q.id, q.language || 'java'])));
+    setTestResults({});
+    setRevealedHints({});
+    setCurrentQIndex(0);
+    setUnlockedWithCode(isAssignment ? '' : (enteredCode || expectedCode || 'OPEN-ACCESS'));
     setUnlockError('');
     setTabSwitchCount(0);
     setViolationsList([]);
-    setSecondsRemaining((examData?.durationMinutes || 45) * 60);
+    setSecondsRemaining((examData?.durationMinutes ?? 45) * 60);
     setPhase('active');
   };
 
   // ─── PDF Upload & Processing ──────────────────────────────────────────────
   const handlePdfFile = async (file) => {
-    if (!file) return;
+    if (!canAuthor || !file) return;
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
       alert('Please upload a valid PDF document.');
       return;
@@ -646,6 +694,20 @@ export default function ExamTestPage() {
   };
 
   // ─── Creator Studio Helpers ───────────────────────────────────────────────
+  const handleNewCodingAssignment = () => {
+    setCreatorExam({
+      id: crypto.randomUUID(), title: 'New coding assignment', durationMinutes: 0, strictnessLimit: 0,
+      unlockCode: '',
+      questions: [{
+        id: crypto.randomUUID(), num: '1', type: 'coding', title: 'Print Hello',
+        description: 'Write a program that prints Hello.', language: 'javascript',
+        starterCode: '// Print your answer here.\n',
+        testCases: [{ id: 1, input: '', expectedOutput: 'Hello', isHidden: false }],
+      }],
+    });
+    setPublishError('');
+  };
+
   const handleUpdateCreatorField = (field, val) => {
     setCreatorExam((prev) => ({ ...prev, [field]: val }));
   };
@@ -736,27 +798,29 @@ public class Solution {
     }
   };
 
-  const handleGenerateShareableLink = () => {
-    // Sync creatorExam into examData
-    setExamData(creatorExam);
-    saveCreatedExam(creatorExam);
-    setSavedExamsList(getSavedCreatedExams());
-
-    const url = generateExamShareUrl(creatorExam);
-    setShareUrlGenerated(url);
-    setShowShareModal(true);
-    setCopiedLink(false);
-    setCopiedCode(false);
-
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(url).then(() => {
-        setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 3000);
-      });
+  const handlePublish = async (kind) => {
+    if (!canAuthor || publishing) return;
+    setPublishError('');
+    setPublishing(true);
+    try {
+      const { id } = await assessmentRequest('', { kind, definition: creatorExam });
+      saveCreatedExam(creatorExam);
+      setSavedExamsList(getSavedCreatedExams());
+      setShareUrlGenerated(assessmentLink(id));
+      setPublishedKind(kind);
+      setPublicationRevision((value) => value + 1);
+      setShowShareModal(true);
+      setCopiedLink(false);
+      setCopiedCode(false);
+    } catch (error) {
+      setPublishError(error.message);
+    } finally {
+      setPublishing(false);
     }
   };
 
   const handleTestAsCandidate = () => {
+    if (!canAuthor) return;
     setExamData(creatorExam);
     setSelectedDuration(creatorExam.durationMinutes || 45);
     setStrictnessLimit(creatorExam.strictnessLimit ?? 3);
@@ -903,111 +967,130 @@ public class Solution {
 
   // ─── Submit & Exit Flows ──────────────────────────────────────────────────
   const handleFinalSubmitTest = async () => {
-    if (!examData) return;
+    if (!examData || submittingRef.current) return;
     setShowSubmitConfirm(false);
+    setSubmissionError('');
+    if (isAssignment && (!account || account.id !== attempt?.userId)) {
+      setSubmissionError('Sign in with the account that started this assignment.');
+      dispatch({ type: 'SET_AUTH_MODAL', payload: true });
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const qEvaluations = [];
+      let totalScore = 0;
+      const totalPossible = examData.questions.length * 25;
+      let questionsPassedCount = 0;
+      let totalTestCasesPassed = 0;
+      let totalTestCasesCount = 0;
+      let mcqPassedCount = 0;
+      let mcqTotalCount = 0;
 
-    const qEvaluations = [];
-    let totalScore = 0;
-    const totalPossible = examData.questions.length * 25;
-    let questionsPassedCount = 0;
-    let totalTestCasesPassed = 0;
-    let totalTestCasesCount = 0;
-    let mcqPassedCount = 0;
-    let mcqTotalCount = 0;
-
-    for (const q of examData.questions) {
-      if (q.type === 'mcq') {
-        mcqTotalCount++;
-        const candidateChoice = answers[q.id] || '';
-        const isCorrect = candidateChoice === q.correctAnswer;
-        const qPoints = isCorrect ? 25 : 0;
-        totalScore += qPoints;
-        if (isCorrect) {
-          questionsPassedCount++;
-          mcqPassedCount++;
-        }
-
-        qEvaluations.push({
-          questionId: q.id,
-          type: 'mcq',
-          title: q.title,
-          candidateChoice,
-          correctAnswer: q.correctAnswer,
-          isCorrect,
-          pointsAwarded: qPoints,
-          maxPoints: 25,
-          explanation: q.explanation || '',
-        });
-      } else {
-        // Coding problem
-        const code = answers[q.id] || '';
-        const langKey = selectedLangs[q.id] || q.language || 'java';
-        const langObj = SUPPORTED_LANGS.find((l) => l.key === langKey) || SUPPORTED_LANGS[3];
-
-        let evalData = testResults[q.id];
-        if (!evalData) {
-          try {
-            evalData = await evaluateTestCases(code, langObj, q.testCases || []);
-          } catch {
-            evalData = {
-              success: false,
-              allPassed: false,
-              passedCount: 0,
-              totalCount: q.testCases?.length || 0,
-              results: [],
-            };
+      for (const q of examData.questions) {
+        if (q.type === 'mcq') {
+          mcqTotalCount++;
+          const candidateChoice = answers[q.id] || '';
+          const isCorrect = candidateChoice === q.correctAnswer;
+          const qPoints = isCorrect ? 25 : 0;
+          totalScore += qPoints;
+          if (isCorrect) {
+            questionsPassedCount++;
+            mcqPassedCount++;
           }
+
+          qEvaluations.push({
+            questionId: q.id,
+            type: 'mcq',
+            title: q.title,
+            candidateChoice,
+            correctAnswer: q.correctAnswer,
+            isCorrect,
+            pointsAwarded: qPoints,
+            maxPoints: 25,
+            explanation: q.explanation || '',
+          });
+        } else {
+          // Coding problem
+          const code = answers[q.id] || '';
+          const langKey = selectedLangs[q.id] || q.language || 'java';
+          const langObj = SUPPORTED_LANGS.find((l) => l.key === langKey) || SUPPORTED_LANGS[3];
+
+          let evalData = isAssignment ? null : testResults[q.id];
+          if (!evalData) {
+            try {
+              evalData = await evaluateTestCases(code, langObj, q.testCases || []);
+            } catch {
+              evalData = {
+                success: false,
+                allPassed: false,
+                passedCount: 0,
+                totalCount: q.testCases?.length || 0,
+                results: [],
+              };
+            }
+          }
+
+          const qTotalTcs = q.testCases?.length || 1;
+          const qPassedTcs = evalData.passedCount || 0;
+          const qPoints = Math.round((qPassedTcs / qTotalTcs) * 25);
+          totalScore += qPoints;
+          totalTestCasesPassed += qPassedTcs;
+          totalTestCasesCount += qTotalTcs;
+
+          if (evalData.allPassed) questionsPassedCount++;
+
+          qEvaluations.push({
+            questionId: q.id,
+            type: 'coding',
+            title: q.title,
+            pointsAwarded: qPoints,
+            maxPoints: 25,
+            allPassed: evalData.allPassed,
+            passedCount: qPassedTcs,
+            totalCount: qTotalTcs,
+            language: langObj.label,
+            hintsUsed: (revealedHints[q.id] || []).length,
+          });
         }
+      }
 
-        const qTotalTcs = q.testCases?.length || 1;
-        const qPassedTcs = evalData.passedCount || 0;
-        const qPoints = Math.round((qPassedTcs / qTotalTcs) * 25);
-        totalScore += qPoints;
-        totalTestCasesPassed += qPassedTcs;
-        totalTestCasesCount += qTotalTcs;
+      const percentage = Math.round((totalScore / Math.max(1, totalPossible)) * 100);
+      const report = {
+        examTitle: examData.title,
+        candidateName: candidateName || 'Anonymous Candidate',
+        unlockedWithCode: unlockedWithCode || examData.unlockCode || 'OPEN',
+        submittedAt: new Date().toLocaleTimeString(),
+        score: totalScore,
+        maxScore: totalPossible,
+        percentage,
+        questionsPassed: questionsPassedCount,
+        totalQuestions: examData.questions.length,
+        testCasesPassed: totalTestCasesPassed,
+        totalTestCases: totalTestCasesCount,
+        mcqPassed: mcqPassedCount,
+        mcqTotal: mcqTotalCount,
+        tabSwitches: tabSwitchCount,
+        violations: violationsList,
+        timeTakenSecs: (selectedDuration > 0 ? selectedDuration * 60 - secondsRemaining : 0),
+        qEvaluations,
+      };
 
-        if (evalData.allPassed) questionsPassedCount++;
-
-        qEvaluations.push({
-          questionId: q.id,
-          type: 'coding',
-          title: q.title,
-          pointsAwarded: qPoints,
-          maxPoints: 25,
-          allPassed: evalData.allPassed,
-          passedCount: qPassedTcs,
-          totalCount: qTotalTcs,
-          language: langObj.label,
-          hintsUsed: (revealedHints[q.id] || []).length,
+      if (isAssignment) {
+        await assessmentRequest(`/${examData.publicationId}/submissions`, {
+          attemptId: attempt.id, expectedUserId: attempt.userId, answers, selectedLangs, percentage,
         });
       }
+      recordExamResult(report);
+      clearActiveExam();
+      setSubmissionReport(report);
+      setPhase('results');
+    } catch (error) {
+      setSubmissionError(error.message);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-
-    const percentage = Math.round((totalScore / Math.max(1, totalPossible)) * 100);
-    const report = {
-      examTitle: examData.title,
-      candidateName: candidateName || 'Anonymous Candidate',
-      unlockedWithCode: unlockedWithCode || examData.unlockCode || 'OPEN',
-      submittedAt: new Date().toLocaleTimeString(),
-      score: totalScore,
-      maxScore: totalPossible,
-      percentage,
-      questionsPassed: questionsPassedCount,
-      totalQuestions: examData.questions.length,
-      testCasesPassed: totalTestCasesPassed,
-      totalTestCases: totalTestCasesCount,
-      mcqPassed: mcqPassedCount,
-      mcqTotal: mcqTotalCount,
-      tabSwitches: tabSwitchCount,
-      violations: violationsList,
-      timeTakenSecs: (selectedDuration > 0 ? selectedDuration * 60 - secondsRemaining : 0),
-      qEvaluations,
-    };
-
-    recordExamResult(report);
-    clearActiveExam();
-    setSubmissionReport(report);
-    setPhase('results');
   };
 
   useEffect(() => {
@@ -1021,6 +1104,57 @@ public class Solution {
     }
     dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' });
   };
+
+  if (phase === 'link' || (phase === 'setup' && !canAuthor)) {
+    return (
+      <div className="exam-page">
+        <div className="exam-unlock-container">
+          <div className="exam-unlock-card">
+            <h2>Exams and Assignments</h2>
+            {phase === 'link' ? <p role="status">{publicationStatus}</p> : (
+              <>
+                <p>Open the link from your instructor to take an exam or complete an assignment.</p>
+                <p>Creator Studio is available to approved accounts.</p>
+                <button className="btn-exam-action-header" onClick={() => {
+                  const sample = getSampleFullExam();
+                  setExamData(sample);
+                  setSelectedDuration(sample.durationMinutes ?? 45);
+                  setStrictnessLimit(sample.strictnessLimit ?? 3);
+                  setUnlockError('');
+                  setUnlockCodeInput('');
+                  setPhase('unlock-gate');
+                }}>Try the sample exam</button>
+                {!account && <button className="btn-exam-action-header primary"
+                  onClick={() => dispatch({ type: 'SET_AUTH_MODAL', payload: true })}>Sign in</button>}
+              </>
+            )}
+            <button className="btn-exit-exam" onClick={handleCleanExitToCompiler}>Return to compiler</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === 'unlock-gate' && isAssignment) {
+    return (
+      <div className="exam-page">
+        <div className="exam-unlock-container">
+          <div className="exam-unlock-card">
+            <h2>{examData.title}</h2>
+            <p>{examData.questions.length} coding {examData.questions.length === 1 ? 'question' : 'questions'} · Untimed</p>
+            <p>Run the sample tests and submit your source code for your instructor to review.</p>
+            {account ? (
+              <button className="btn-unlock-start" onClick={handleUnlockExam}>Start assignment as {account.username}</button>
+            ) : (
+              <button className="btn-unlock-start"
+                onClick={() => dispatch({ type: 'SET_AUTH_MODAL', payload: true })}>Sign in to start</button>
+            )}
+            <button className="btn-exit-exam" onClick={handleCleanExitToCompiler}>Return to compiler</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // ─── Render: Candidate Unlock Gate View ───────────────────────────────────
   if (phase === 'unlock-gate') {
@@ -1038,10 +1172,10 @@ public class Solution {
             <span className="exam-badge-tag">Candidate Entrance Gate</span>
           </div>
           <div className="exam-topbar-right">
-            <button className="btn-exit-exam" onClick={() => setPhase('setup')} title="Switch to Creator Studio">
+            {canAuthor && <button className="btn-exit-exam" onClick={() => setPhase('setup')} title="Switch to Creator Studio">
               <Wand2 size={14} />
               <span>Creator Studio</span>
-            </button>
+            </button>}
             <button className="btn-exit-exam" onClick={handleCleanExitToCompiler} title="Return to compiler">
               <LogOut size={14} />
               <span>Exit</span>
@@ -1181,9 +1315,13 @@ public class Solution {
             <span className="exam-badge-tag">Exam Creator & Link Sharer</span>
           </div>
           <div className="exam-topbar-right">
-            <button className="btn-exam-action-header primary" onClick={handleGenerateShareableLink}>
+            <button className="btn-exam-action-header primary" disabled={publishing} onClick={() => handlePublish('exam')}>
               <Share2 size={15} />
-              <span>Shareable Exam Link</span>
+              <span>Publish Exam</span>
+            </button>
+            <button className="btn-exam-action-header" disabled={publishing} onClick={() => handlePublish('assignment')}>
+              <Share2 size={15} />
+              <span>Publish as Assignment</span>
             </button>
             <button className="btn-exam-action-header" onClick={handleTestAsCandidate}>
               <Play size={15} fill="currentColor" />
@@ -1219,9 +1357,16 @@ public class Solution {
             <Layers size={15} />
             <span>Exam Library & Presets</span>
           </button>
+          <button className={`setup-nav-tab ${setupMode === 'published' ? 'active' : ''}`}
+            onClick={() => setSetupMode('published')}>
+            <FileCheck2 size={15} />
+            <span>Published & Submissions</span>
+          </button>
         </div>
 
         <div className="exam-setup-scroll-area">
+          {publishError && <p className="assessment-error" role="alert">{publishError}</p>}
+          {setupMode === 'published' && <PublishedAssessments key={account.id} revision={publicationRevision} />}
           {/* 1. Exam Creator Studio */}
           {setupMode === 'creator' && (
             <div className="creator-studio-container">
@@ -1230,6 +1375,7 @@ public class Solution {
                 <div className="creator-meta-header">
                   <h3>Exam Configuration</h3>
                   <div className="creator-meta-actions">
+                    <button className="btn-meta-action" onClick={handleNewCodingAssignment}>New coding assignment</button>
                     <button
                       className="btn-meta-action"
                       onClick={() => setCreatorExam(getSampleFullExam())}
@@ -1635,7 +1781,7 @@ public class Solution {
 
               {/* Bottom Sticky Action Bar */}
               <div className="creator-bottom-bar">
-                <button className="btn-exam-action-header primary" onClick={handleGenerateShareableLink}>
+                <button className="btn-exam-action-header primary" disabled={publishing} onClick={() => handlePublish('exam')}>
                   <Share2 size={16} />
                   <span>Generate Shareable Exam Link</span>
                 </button>
@@ -1779,14 +1925,15 @@ public class Solution {
               <div className="share-modal-hero-icon">
                 <Share2 size={28} color="var(--accent-cyan)" />
               </div>
-              <h3>Shareable Exam Link Generated!</h3>
+              <h3>{publishedKind === 'assignment' ? 'Assignment published' : 'Exam published'}</h3>
               <p>
-                This single link contains your entire proctored exam (MCQs, coding challenges, locked lines, and
-                diagrams). Send it to candidates along with the unlock test code.
+                {publishedKind === 'assignment'
+                  ? 'Send this link to students. Signed-in students can submit code for review.'
+                  : 'Send this link and the unlock code to candidates.'}
               </p>
 
               <div className="share-link-box">
-                <label>Direct Exam URL:</label>
+                <label>{publishedKind === 'assignment' ? 'Assignment link' : 'Exam link'}</label>
                 <div className="copy-input-row">
                   <input type="text" readOnly value={shareUrlGenerated} />
                   <button
@@ -1803,7 +1950,7 @@ public class Solution {
                 </div>
               </div>
 
-              {creatorExam.unlockCode && (
+              {publishedKind === 'exam' && creatorExam.unlockCode && (
                 <div className="share-code-highlight-box">
                   <div className="code-highlight-text">
                     <span className="code-lbl">Candidate Test Unlock Code:</span>
@@ -1824,16 +1971,10 @@ public class Solution {
               )}
 
               <div className="share-modal-actions">
-                <button
-                  className="btn-open-preview"
-                  onClick={() => {
-                    setShowShareModal(false);
-                    handleTestAsCandidate();
-                  }}
-                >
+                <a className="btn-open-preview" href={shareUrlGenerated} target="_blank" rel="noreferrer">
                   <ExternalLink size={14} />
-                  <span>Preview as Candidate</span>
-                </button>
+                  <span>Open published link</span>
+                </a>
                 <button className="btn-close-modal" onClick={() => setShowShareModal(false)}>
                   Done
                 </button>
@@ -1855,7 +1996,7 @@ public class Solution {
           <div className="exam-topbar-left">
             <div className="exam-brand">
               <Code2 size={22} color="var(--accent-cyan)" />
-              <span>Full Code Proctored Exam</span>
+              <span>{isAssignment ? 'Assignment submitted' : 'Full Code Proctored Exam'}</span>
             </div>
             <span className="exam-badge-tag">Evaluation Report</span>
           </div>
@@ -1876,9 +2017,11 @@ public class Solution {
               </span>
             </div>
 
-            <h2 style={{ textAlign: 'center', marginBottom: '0.25rem' }}>Examination Completed!</h2>
+            <h2 style={{ textAlign: 'center', marginBottom: '0.25rem' }}>{isAssignment ? 'Source code sent for review' : 'Examination completed'}</h2>
             <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Candidate: <strong style={{ color: '#fff' }}>{submissionReport.candidateName}</strong> • Test Code: <span style={{ color: 'var(--accent-yellow)' }}>{submissionReport.unlockedWithCode}</span> • Submitted at {submissionReport.submittedAt}
+              Candidate: <strong style={{ color: '#fff' }}>{submissionReport.candidateName}</strong>
+              {!isAssignment && <> · Test code: <span style={{ color: 'var(--accent-yellow)' }}>{submissionReport.unlockedWithCode}</span></>}
+              {' · Submitted at '}{submissionReport.submittedAt}
             </p>
 
             <div className="exam-stat-grid">
@@ -1901,10 +2044,10 @@ public class Solution {
                   <div className="stat-box-val" style={{ color: 'var(--accent-cyan)' }}>
                     {submissionReport.testCasesPassed} / {submissionReport.totalTestCases}
                   </div>
-                  <div className="stat-box-lbl">Coding Tests Passed</div>
+                  <div className="stat-box-lbl">{isAssignment ? 'Sample tests passed' : 'Coding tests passed'}</div>
                 </div>
               )}
-              <div className="exam-stat-box">
+              {!isAssignment && <div className="exam-stat-box">
                 <div
                   className="stat-box-val"
                   style={{ color: isIntegrityGood ? 'var(--accent-green)' : 'var(--accent-red)' }}
@@ -1912,7 +2055,7 @@ public class Solution {
                   {submissionReport.tabSwitches}
                 </div>
                 <div className="stat-box-lbl">Tab Violations</div>
-              </div>
+              </div>}
             </div>
 
             {/* Question Breakdown */}
@@ -1952,9 +2095,9 @@ public class Solution {
               <button className="btn-return-compiler" onClick={handleCleanExitToCompiler}>
                 Return to Full Code Compiler
               </button>
-              <button className="btn-new-exam" onClick={() => setPhase('setup')}>
+              {canAuthor && <button className="btn-new-exam" onClick={() => setPhase('setup')}>
                 Open Exam Creator Studio
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -1996,7 +2139,7 @@ public class Solution {
 
         <div className="exam-topbar-center">
           {/* Anti-Cheat Proctoring Badge */}
-          <div className={`proctor-shield-badge ${tabSwitchCount > 0 ? 'warning' : ''}`}>
+          {!isAssignment && <div className={`proctor-shield-badge ${tabSwitchCount > 0 ? 'warning' : ''}`}>
             <span className="live-dot" />
             <ShieldCheck size={14} />
             <span>
@@ -2004,7 +2147,7 @@ public class Solution {
                 ? 'Anti-Cheat Shield Active'
                 : `Warning: ${tabSwitchCount}${strictnessLimit ? `/${strictnessLimit}` : ''} Tab Switches`}
             </span>
-          </div>
+          </div>}
 
           {/* Countdown Timer */}
           {selectedDuration > 0 && (
@@ -2018,15 +2161,17 @@ public class Solution {
         <div className="exam-topbar-right">
           <button className="btn-exit-exam" onClick={() => setShowExitConfirm(true)} title="Leave exam session">
             <LogOut size={14} />
-            <span>Exit Exam</span>
+            <span>{isAssignment ? 'Exit assignment' : 'Exit exam'}</span>
           </button>
 
-          <button className="btn-submit-exam" onClick={() => setShowSubmitConfirm(true)} title="Finalize and submit exam">
+          <button className="btn-submit-exam" disabled={submitting} onClick={() => setShowSubmitConfirm(true)} title="Finalize and submit exam">
             <FileCheck2 size={15} />
-            <span>Submit Test</span>
+            <span>{submitting ? 'Submitting…' : isAssignment ? 'Submit assignment' : 'Submit test'}</span>
           </button>
         </div>
       </div>
+
+      {submissionError && <p className="assessment-error" role="alert">{submissionError}</p>}
 
       {/* Floating Warnings */}
       {blockedShortcutToast && (
@@ -2178,35 +2323,8 @@ public class Solution {
                 })}
               </div>
 
-              {/* Subtabs: Problem, Hints, AI Help */}
-              <div className="exam-left-subtabs">
-                <button
-                  className={`exam-subtab-btn ${leftSubTab === 'problem' ? 'active' : ''}`}
-                  onClick={() => setLeftSubTab('problem')}
-                >
-                  <FileText size={14} />
-                  <span>Problem Statement</span>
-                </button>
-                <button
-                  className={`exam-subtab-btn ${leftSubTab === 'hints' ? 'active' : ''}`}
-                  onClick={() => setLeftSubTab('hints')}
-                >
-                  <HelpCircle size={14} />
-                  <span>
-                    Hints ({(revealedHints[activeQuestion?.id] || []).length}/{activeQuestion?.hints?.length || 3})
-                  </span>
-                </button>
-                <button
-                  className={`exam-subtab-btn ${leftSubTab === 'ai-mentor' ? 'active' : ''}`}
-                  onClick={() => setLeftSubTab('ai-mentor')}
-                >
-                  <Sparkles size={14} />
-                  <span>AI Exam Mentor</span>
-                </button>
-              </div>
-
-              {/* Left Subtab Content: Problem */}
-              {leftSubTab === 'problem' && activeQuestion && (
+              {/* Problem Statement */}
+              {activeQuestion && (
                 <div className="exam-problem-body">
                   <h2 className="exam-problem-title">{activeQuestion.title}</h2>
                   <div className="exam-problem-meta">
@@ -2215,17 +2333,6 @@ public class Solution {
                       <span className="lang-tag">{activeQuestion.language.toUpperCase()}</span>
                     )}
                   </div>
-
-                  {/* Locked Lines Alert Banner */}
-                  {currentLockedRange && (
-                    <div className="locked-lines-notice-banner">
-                      <Lock size={15} color="var(--accent-red)" />
-                      <div>
-                        <strong>Lines {currentLockedRange.startLine}–{currentLockedRange.endLine} are Locked</strong>
-                        <p>The examiner has protected the package/imports and harness. You cannot modify them.</p>
-                      </div>
-                    </div>
-                  )}
 
                   {/* Diagram / Image if present */}
                   {activeQuestion.imageUrl && (
@@ -2246,7 +2353,6 @@ public class Solution {
                     <div className="exam-desc-block">{activeQuestion.description}</div>
                   )}
 
-                  {/* Sample Test Cases Preview */}
                   {activeQuestion.testCases && activeQuestion.testCases.length > 0 && (
                     <div className="exam-examples-section">
                       <h5>Sample Test Cases</h5>
@@ -2267,97 +2373,6 @@ public class Solution {
                       ))}
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* Left Subtab Content: Hints */}
-              {leftSubTab === 'hints' && activeQuestion && (
-                <div className="exam-hints-body">
-                  <h4>Progressive Hints</h4>
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                    Reveal hints sequentially if you are stuck.
-                  </p>
-                  {(activeQuestion.hints || []).map((hint, idx) => {
-                    const isRevealed = (revealedHints[activeQuestion.id] || []).includes(idx);
-                    return (
-                      <div key={idx} className={`hint-card ${isRevealed ? 'revealed' : 'locked'}`}>
-                        <div className="hint-card-header">
-                          <span className="hint-num">Hint #{idx + 1}</span>
-                          {isRevealed ? (
-                            <span className="hint-badge revealed">Revealed</span>
-                          ) : (
-                            <span className="hint-badge locked">Locked</span>
-                          )}
-                        </div>
-                        {isRevealed ? (
-                          <div className="hint-text">{hint}</div>
-                        ) : (
-                          <div className="hint-locked-placeholder">
-                            <p>This hint is hidden to preserve exam score.</p>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  {(revealedHints[activeQuestion.id] || []).length < (activeQuestion.hints || []).length && (
-                    <button className="btn-reveal-hint" onClick={handleRevealNextHint}>
-                      <Unlock size={14} />
-                      <span>Unlock Next Hint</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Left Subtab Content: AI Mentor */}
-              {leftSubTab === 'ai-mentor' && (
-                <div className="exam-mentor-body">
-                  <div className="mentor-messages-scroll">
-                    {mentorMessages.map((msg, i) => (
-                      <div key={i} className={`mentor-msg ${msg.role}`}>
-                        <div className="mentor-msg-header">
-                          {msg.role === 'assistant' ? (
-                            <>
-                              <Sparkles size={12} color="var(--accent-cyan)" />
-                              <span>AI Mentor</span>
-                            </>
-                          ) : (
-                            <>
-                              <User size={12} />
-                              <span>Candidate</span>
-                            </>
-                          )}
-                        </div>
-                        <div className="mentor-msg-text">{msg.text}</div>
-                      </div>
-                    ))}
-                    {isMentorThinking && (
-                      <div className="mentor-msg assistant">
-                        <div className="mentor-thinking-dots">
-                          <span />
-                          <span />
-                          <span />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mentor-input-row">
-                    <input
-                      type="text"
-                      placeholder="Ask the mentor a question..."
-                      value={mentorInput}
-                      onChange={(e) => setMentorInput(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSendMentorMessage()}
-                    />
-                    <button
-                      className="btn-mentor-send"
-                      onClick={handleSendMentorMessage}
-                      disabled={isMentorThinking || !mentorInput.trim()}
-                    >
-                      <Send size={14} />
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
@@ -2404,6 +2419,7 @@ public class Solution {
                   onChange={handleCodeChange}
                   onMount={handleEditorDidMount}
                   options={{
+                    readOnly: submitting,
                     fontSize: 15,
                     minimap: { enabled: false },
                     lineNumbers: 'on',
@@ -2572,9 +2588,9 @@ public class Solution {
       {showExitConfirm && (
         <div className="exam-modal-backdrop">
           <div className="exam-modal-box animate-slide-up">
-            <h3>Exit Proctored Examination?</h3>
+            <h3>{isAssignment ? 'Exit assignment?' : 'Exit proctored examination?'}</h3>
             <p>
-              Exiting will cancel your active proctored session and return you to the standard code editor.
+              {isAssignment ? 'Exiting will discard this attempt.' : 'Exiting will cancel your active proctored session.'}
             </p>
             <div className="modal-btn-row">
               <button className="btn-modal-cancel" onClick={() => setShowExitConfirm(false)}>
@@ -2592,9 +2608,10 @@ public class Solution {
       {showSubmitConfirm && (
         <div className="exam-modal-backdrop">
           <div className="exam-modal-box animate-slide-up">
-            <h3>Submit Examination?</h3>
+            <h3>{isAssignment ? 'Submit assignment?' : 'Submit examination?'}</h3>
             <p>
-              Are you sure you want to finish? Your code and MCQ choices will be evaluated against all test cases.
+              {isAssignment ? 'Your code will be checked against the sample tests and sent to the assignment author.'
+                : 'Your code and MCQ choices will be evaluated against the test cases.'}
             </p>
             <div className="modal-btn-row">
               <button className="btn-modal-cancel" onClick={() => setShowSubmitConfirm(false)}>
