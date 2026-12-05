@@ -321,16 +321,11 @@ export async function executeCode(code, languageId, stdin = '', allFiles = [], f
     return withCompilerMeta(await mockExecute(code, languageId, stdin));
   }
 
-  let processedCode = code;
-  if (languageId === 62) {
-    processedCode = prepareJavaForExecution(code);
-  }
-
   // 0. Try Fast Local Native Backend Runner (Only on local machine with native compilers)
   const isCloudForced = typeof localStorage !== 'undefined' && localStorage.getItem('fullcode_engine_mode') === 'cloud';
   if (isLocalEnvironment() && !isCloudForced && languageId !== 0 && languageId !== 1 && languageId !== 710) {
     try {
-      const localRes = await tryLocalExecution(processedCode, languageId, stdin, filename, allFiles);
+      const localRes = await tryLocalExecution(code, languageId, stdin, filename, allFiles);
       if (localRes && (localRes.isLocal || localRes.engine === 'local' || localRes.engine === 'sqlite')) {
         // If local Python failed due to ModuleNotFoundError, fall through to Pyodide
         if (languageId === 71 && !localRes.success && localRes.error && localRes.error.includes('ModuleNotFoundError')) {
@@ -342,6 +337,11 @@ export async function executeCode(code, languageId, stdin = '', allFiles = [], f
     } catch {
       // Local backend unreachable or not supported; continue to in-browser / cloud execution
     }
+  }
+
+  let processedCode = code;
+  if (languageId === 62) {
+    processedCode = prepareJavaForExecution(code);
   }
 
   // 1. Python — Use in-browser WebAssembly with NumPy, Pandas, Matplotlib

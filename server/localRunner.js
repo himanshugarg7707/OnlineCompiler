@@ -566,6 +566,30 @@ if not _success:
       }
       fs.writeFileSync(srcPath, code, 'utf8');
 
+      // Stage sibling .java files from workspace into tempDir so javac -sourcepath resolves multi-file projects
+      let allJavaSource = code;
+      if (Array.isArray(files) && files.length > 0) {
+        for (const f of files) {
+          if (!f || !f.name || !f.name.endsWith('.java')) continue;
+          const siblingContent = typeof f.content === 'string' ? f.content : '';
+          if (!siblingContent.trim()) continue;
+          const sibBase = path.basename(f.name);
+          if (sibBase === `${className}.java` || (cleanFilename && sibBase === cleanFilename)) continue;
+          const sibPkgMatch = siblingContent.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
+          const sibDir = sibPkgMatch
+            ? path.join(tempDir, ...sibPkgMatch[1].split('.'))
+            : tempDir;
+          try {
+            fs.mkdirSync(sibDir, { recursive: true });
+            const sibDest = path.join(sibDir, sibBase);
+            if (!fs.existsSync(sibDest)) {
+              fs.writeFileSync(sibDest, siblingContent, 'utf8');
+              allJavaSource += '\n' + siblingContent;
+            }
+          } catch {}
+        }
+      }
+
       // Collect JDBC / external JARs from ~/.fullcode/jdbc, workspace libs, and active local project
       const jarPaths = [];
       const jdbcDir = path.join(os.homedir(), '.fullcode', 'jdbc');
@@ -623,7 +647,7 @@ if not _success:
         },
       ];
       for (const drv of autoDrivers) {
-        if (drv.match.test(code) && !jarPaths.some((p) => path.basename(p).toLowerCase().includes(drv.jarHint))) {
+        if (drv.match.test(allJavaSource) && !jarPaths.some((p) => path.basename(p).toLowerCase().includes(drv.jarHint))) {
           try {
             fs.mkdirSync(jdbcDir, { recursive: true });
             const dest = path.join(jdbcDir, drv.filename);
@@ -638,8 +662,8 @@ if not _success:
 
       const javaClasspath = [tempDir, ...jarPaths].join(path.delimiter);
 
-      // Compile with -d flag to output classes to tempDir root (respects package structure)
-      const compileRes = await runProcess(compilers.javac, ['-cp', javaClasspath, '-d', tempDir, srcPath], { cwd: tempDir });
+      // Compile with -sourcepath and -d so referenced sibling classes and packages compile automatically
+      const compileRes = await runProcess(compilers.javac, ['-cp', javaClasspath, '-sourcepath', tempDir, '-d', tempDir, srcPath], { cwd: tempDir });
       if (!compileRes.success) {
         return {
           success: false,
