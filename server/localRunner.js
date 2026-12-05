@@ -566,23 +566,76 @@ if not _success:
       }
       fs.writeFileSync(srcPath, code, 'utf8');
 
-      // Collect JDBC / external JARs from ~/.fullcode/jdbc and workspace libs
+      // Collect JDBC / external JARs from ~/.fullcode/jdbc, workspace libs, and active local project
       const jarPaths = [];
+      const jdbcDir = path.join(os.homedir(), '.fullcode', 'jdbc');
       const jdbcDirs = [
-        path.join(os.homedir(), '.fullcode', 'jdbc'),
+        jdbcDir,
         path.join(os.homedir(), 'Documents', 'FullCodeWorkspace', 'libs'),
       ];
-      for (const dir of jdbcDirs) {
-        try {
-          if (fs.existsSync(dir)) {
-            for (const entry of fs.readdirSync(dir)) {
-              if (entry.toLowerCase().endsWith('.jar')) {
-                jarPaths.push(path.join(dir, entry));
+      try {
+        const wsCfgPath = path.join(os.homedir(), '.fullcode', 'workspace-config.json');
+        if (fs.existsSync(wsCfgPath)) {
+          const wsCfg = JSON.parse(fs.readFileSync(wsCfgPath, 'utf8'));
+          if (wsCfg?.activeFolderPath) {
+            jdbcDirs.push(wsCfg.activeFolderPath);
+            jdbcDirs.push(path.join(wsCfg.activeFolderPath, 'lib'));
+            jdbcDirs.push(path.join(wsCfg.activeFolderPath, 'libs'));
+          }
+        }
+      } catch {}
+
+      const collectJars = () => {
+        jarPaths.length = 0;
+        for (const dir of jdbcDirs) {
+          try {
+            if (fs.existsSync(dir)) {
+              for (const entry of fs.readdirSync(dir)) {
+                if (entry.toLowerCase().endsWith('.jar')) {
+                  jarPaths.push(path.join(dir, entry));
+                }
               }
             }
-          }
-        } catch {}
+          } catch {}
+        }
+      };
+      collectJars();
+
+      // Auto-install missing JDBC driver JAR on first run when code uses jdbc:mysql / sqlite / postgresql
+      const autoDrivers = [
+        {
+          match: /jdbc:mysql:|com\.mysql\./i,
+          jarHint: 'mysql',
+          filename: 'mysql-connector-j-8.4.0.jar',
+          url: 'https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/8.4.0/mysql-connector-j-8.4.0.jar',
+        },
+        {
+          match: /jdbc:sqlite:|org\.sqlite\./i,
+          jarHint: 'sqlite',
+          filename: 'sqlite-jdbc-3.46.1.0.jar',
+          url: 'https://repo1.maven.org/maven2/org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar',
+        },
+        {
+          match: /jdbc:postgresql:|org\.postgresql\./i,
+          jarHint: 'postgresql',
+          filename: 'postgresql-42.7.4.jar',
+          url: 'https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar',
+        },
+      ];
+      for (const drv of autoDrivers) {
+        if (drv.match.test(code) && !jarPaths.some((p) => path.basename(p).toLowerCase().includes(drv.jarHint))) {
+          try {
+            fs.mkdirSync(jdbcDir, { recursive: true });
+            const dest = path.join(jdbcDir, drv.filename);
+            const resp = await fetch(drv.url);
+            if (resp.ok) {
+              fs.writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
+              collectJars();
+            }
+          } catch {}
+        }
       }
+
       const javaClasspath = [tempDir, ...jarPaths].join(path.delimiter);
 
       // Compile with -d flag to output classes to tempDir root (respects package structure)
