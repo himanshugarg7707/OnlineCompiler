@@ -387,10 +387,10 @@ html, body {
   position: relative;
 }
 
-/* ─── Auto-Hiding macOS-Style Scrollbar (Visible only on scroll or hover) ─ */
+/* ─── Auto-Hiding macOS-Style Scrollbar (Ultra-thin ~2px, very transparent) ─ */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 2px;
+  height: 2px;
 }
 
 ::-webkit-scrollbar-track {
@@ -405,12 +405,12 @@ html, body {
 
 *:hover::-webkit-scrollbar-thumb,
 *.is-scrolling::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.38);
+  background: rgba(148, 163, 184, 0.16);
 }
 
 *:hover::-webkit-scrollbar-thumb:hover,
 *.is-scrolling::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.68);
+  background: rgba(148, 163, 184, 0.32);
 }
 
 /* ─── Buttons ──────────────────────────────────────────────────────────── */

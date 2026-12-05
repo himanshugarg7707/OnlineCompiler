@@ -758,6 +758,13 @@ export default function CodeEditor() {
     cursorBlinking: 'smooth',
     cursorSmoothCaretAnimation: 'on',
     smoothScrolling: true,
+    scrollbar: {
+      vertical: 'auto',
+      horizontal: 'auto',
+      verticalScrollbarSize: 3,
+      horizontalScrollbarSize: 3,
+      useShadows: false,
+    },
     automaticLayout: true,
     padding: { top: 12, bottom: 12 },
     scrollBeyondLastLine: false,
