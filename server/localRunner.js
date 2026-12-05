@@ -651,9 +651,15 @@ if not _success:
           try {
             fs.mkdirSync(jdbcDir, { recursive: true });
             const dest = path.join(jdbcDir, drv.filename);
-            const resp = await fetch(drv.url);
-            if (resp.ok) {
-              fs.writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
+            // Prefer curl on macOS/Linux so system keychain TLS certs are used
+            const dlRes = await runProcess('curl', ['-fsSL', '-o', dest, drv.url], { cwd: jdbcDir }, '', 20000);
+            if (!dlRes.success || !fs.existsSync(dest) || fs.statSync(dest).size < 1024) {
+              const resp = await fetch(drv.url);
+              if (resp.ok) {
+                fs.writeFileSync(dest, Buffer.from(await resp.arrayBuffer()));
+              }
+            }
+            if (fs.existsSync(dest) && fs.statSync(dest).size > 1024) {
               collectJars();
             }
           } catch {}

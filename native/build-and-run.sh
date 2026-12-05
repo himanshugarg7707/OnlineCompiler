@@ -94,6 +94,7 @@ pkill -f "FullCode.app/Contents/MacOS/FullCode" 2>/dev/null || true
 pkill -f "OnlineCompiler IDE.app" 2>/dev/null || true
 pkill -x "FullCode" 2>/dev/null || true
 pkill -x "OnlineCompiler" 2>/dev/null || true
+lsof -ti :5002 | xargs kill -9 2>/dev/null || true
 rm -rf "/Applications/OnlineCompiler IDE.app" 2>/dev/null || true
 rm -rf "$SCRIPT_DIR/OnlineCompiler IDE.app" 2>/dev/null || true
 sleep 0.5
