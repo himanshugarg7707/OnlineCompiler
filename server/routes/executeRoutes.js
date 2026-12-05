@@ -209,14 +209,35 @@ router.post('/interactive/start', async (req, res) => {
       cmd = 'node';
       args = [src];
     } else if (languageId === 62) {
+      const pkgMatch = code.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
+      const packageName = pkgMatch ? pkgMatch[1] : null;
       const mainClassMatch = code.match(/\b(?:public\s+)?class\s+([A-Za-z0-9_$]+)\b[^{]*\{[^}]*?\b(?:public\s+)?(?:static\s+)?void\s+main\b/s);
       const publicClassMatch = code.match(/\bpublic\s+class\s+([A-Za-z0-9_$]+)/);
       const className =
         mainClassMatch?.[1] ||
         publicClassMatch?.[1] ||
-        (/\bclass\s+Main\b/.test(code) ? 'Main' : (filename?.replace(/\.java$/, '') || 'Main'));
-      const srcPath = path.join(tempDir, `${className}.java`);
+        (/\bclass\s+Main\b/.test(code) ? 'Main' : (filename ? path.basename(filename).replace(/\.java$/, '') : 'Main'));
+      const srcDir = packageName ? path.join(tempDir, ...packageName.split('.')) : tempDir;
+      fs.mkdirSync(srcDir, { recursive: true });
+      const srcPath = path.join(srcDir, `${className}.java`);
       fs.writeFileSync(srcPath, code, 'utf8');
+
+      // Stage sibling .java files respecting package directories for -sourcepath
+      if (Array.isArray(files)) {
+        for (const f of files) {
+          if (!f?.name?.endsWith('.java')) continue;
+          const sibContent = typeof f.content === 'string' ? f.content : '';
+          if (!sibContent.trim()) continue;
+          const sibBase = path.basename(f.name);
+          if (sibBase === `${className}.java`) continue;
+          const sibPkg = sibContent.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m)?.[1];
+          const sibDir = sibPkg ? path.join(tempDir, ...sibPkg.split('.')) : tempDir;
+          fs.mkdirSync(sibDir, { recursive: true });
+          const sibDest = path.join(sibDir, sibBase);
+          if (!fs.existsSync(sibDest)) fs.writeFileSync(sibDest, sibContent, 'utf8');
+        }
+      }
+
       const jarPaths = [];
       const jdbcDir = path.join(os.homedir(), '.fullcode', 'jdbc');
       if (fs.existsSync(jdbcDir)) {
@@ -225,9 +246,10 @@ router.post('/interactive/start', async (req, res) => {
         }
       }
       const javaCp = [tempDir, ...jarPaths].join(path.delimiter);
-      await execFileAsync('javac', ['-cp', javaCp, '-d', tempDir, srcPath], { cwd: tempDir, timeout: 15000 });
+      await execFileAsync('javac', ['-cp', javaCp, '-sourcepath', tempDir, '-d', tempDir, srcPath], { cwd: tempDir, timeout: 15000 });
+      const fqcn = packageName ? `${packageName}.${className}` : className;
       cmd = 'java';
-      args = ['-cp', javaCp, className];
+      args = ['-cp', javaCp, fqcn];
     } else if (languageId === 54 || languageId === 50) {
       const isCpp = languageId === 54;
       const src = path.join(tempDir, isCpp ? 'main.cpp' : 'main.c');

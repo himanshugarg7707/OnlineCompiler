@@ -88,6 +88,7 @@ export default function InteractiveRunnerPanel() {
 
   useEffect(() => {
     const onAutoStart = () => {
+      if (!window.__fullcodePendingInteractiveRun) return;
       window.__fullcodePendingInteractiveRun = false;
       handleStart();
     };

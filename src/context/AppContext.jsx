@@ -2509,10 +2509,14 @@ export function AppProvider({ children }) {
 
       let effectiveStdin = state.stdin;
 
-      // Auto Input Detection on Run
+      // Auto Input Detection on Run (ignore commented-out lines)
+      const codeWithoutComments = codeToRun
+        .replace(/\/\/.*$/gm, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/#.*$/gm, '');
       const expectsInput =
-        /Scanner|BufferedReader|System\.in|cin\s*>>|scanf|input\(|readline|readLine|fmt\.Scan|fgets\(STDIN\)|gets\(|<STDIN>|prompt\(/.test(
-          codeToRun
+        /Scanner\s*\(\s*System\.in\s*\)|new\s+BufferedReader\s*\(\s*new\s+InputStreamReader\s*\(\s*System\.in|System\.in\.read|cin\s*>>|scanf\s*\(|input\s*\(|readline\s*\(|readLine\s*\(|fmt\.Scan|fgets\s*\(\s*STDIN|gets\s*\(|<STDIN>|prompt\s*\(/.test(
+          codeWithoutComments
         );
 
       if (expectsInput && (!effectiveStdin || !effectiveStdin.trim())) {
