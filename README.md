@@ -55,6 +55,27 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
 
+### Run SQL against local MySQL
+
+SQL Studio's default SQLite databases remain available. To execute MySQL
+queries, stored procedures, cursors, and `DELIMITER` scripts against your Mac's
+MySQL server, start MySQL and configure the local Node API:
+
+```bash
+sudo /usr/local/mysql/support-files/mysql.server start
+cp .env.example .env
+```
+
+Add the MySQL settings from `.env.example` to `.env.local` (or `.env`) using the
+MySQL account and password you use locally, then restart `npm run dev`. In SQL
+Studio, choose the **MySQL** dialect and use **Run query**
+for the complete script. **Run selection** sends only the highlighted text.
+The API uses `127.0.0.1:3306` by default, strips MySQL client `DELIMITER`
+directives, and sends each complete statement to the local server. The
+connection settings stay in the Node process; the database endpoint is disabled
+in hosted mode. If MySQL requires no password, leave `MYSQL_PASSWORD` empty.
+The app does not set or reset a MySQL password for you.
+
 ## Deploy the frontend, backend, and Postgres on Render
 
 OnlineCompiler uses PostgreSQL for server-side accounts and cloud workspace
@@ -138,3 +159,40 @@ npm run build
 
 ## 📄 License
 MIT License
+
+## Exams, assignments, and Live Room
+
+The PostgreSQL migration adds an assessment-author permission. New accounts start
+with candidate access. To approve an existing account, run this in the app's
+PostgreSQL database after the backend has applied its migrations. Substitute
+the account's normalized username.
+
+```sql
+UPDATE users
+SET can_author_assessments = TRUE
+WHERE username_normalized = 'approved_username';
+```
+
+The account can reload the app or sign in again to refresh its permissions.
+Setting the flag to `FALSE` revokes publishing and submission review immediately
+on the server. Authors publish from **Exam Creator Studio** and review submitted
+source code under **Published & Submissions**. Assignments use visible sample
+tests for browser feedback. Instructor review uses the submitted source code.
+Existing author drafts saved to the browser library can be opened and republished
+to replace older exam links.
+
+Live Room uses the app's backend. All participants need access to the same
+running API instance. The service keeps recent chat and the latest shared
+workspace in memory for the room's lifetime. A server restart ends active rooms.
+The **Schema Diagram** tab in SQL Studio shows declared foreign keys for the
+selected SQLite database or the configured local MySQL database.
+
+### Localhost accounts on Render
+
+Local development relays accounts, cloud workspaces, and published assessments to
+`https://onlinecompiler-api.onrender.com` when no local PostgreSQL connection is
+configured. Set `ACCOUNT_API_URL` in `.env.local` to explicitly select that shared
+service. Keep `VITE_API_BASE_URL` blank for the localhost proxy.
+Signing in reloads the account's isolated workspace and loads its saved cloud data.
+Authenticated editor workspaces sync to the shared service.
+A configured local `DATABASE_URL` uses local accounts unless `ACCOUNT_API_URL` is set.

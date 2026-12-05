@@ -1,3 +1,4 @@
+import LuciaLogo from './LuciaLogo';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import {
@@ -678,7 +679,7 @@ export default function Header() {
                     <span className="material-symbols-outlined entry-icon text-green">groups</span>
                     <div>
                       <div className="more-entry-title">Live Room Collaboration</div>
-                      <div className="more-entry-desc">Peer-to-peer real-time multi-user coding session</div>
+                      <div className="more-entry-desc">Chat with teammates and share workspace updates</div>
                     </div>
                   </div>
                 </button>
@@ -816,8 +817,8 @@ export default function Header() {
           title="Open Lucia AI chat"
           aria-label="Open Lucia AI chat"
         >
-          <span className="lucia-nav-mark" aria-hidden="true"><Bot size={14} /><i /></span>
-          <span>Lucia</span>
+          <LuciaLogo size={25} />
+          <span>{state.config?.aiAssistantName || 'Lucia'}</span>
         </button>
         <button
           type="button"
@@ -833,7 +834,7 @@ export default function Header() {
           <button
             className="btn-collab-active-pill"
             onClick={() => dispatch({ type: 'TOGGLE_COLLAB_MODAL' })}
-            title={`Connected to Live Collaboration Room: ${collabRoomId}`}
+            title={`Live Room ${collabRoomId}`}
           >
             <Radio size={12} className="live-spin-icon" />
             <span>{collabRoomId}</span>

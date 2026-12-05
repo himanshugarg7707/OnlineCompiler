@@ -1,7 +1,8 @@
+import { workspaceKey } from './workspaceScope';
 // Configuration Service
 // Manages API keys, endpoints, and app settings via localStorage
 
-const CONFIG_KEY = 'codeforge_config';
+const CONFIG_KEY = workspaceKey('codeforge_config');
 
 const DEFAULT_CONFIG = {
   // Theme settings ('antigravity-google' | 'dark' | 'baby-pink' | 'baby-pink-dark' | 'cyberpunk' | 'monokai' | 'light' | 'nord' | 'custom')

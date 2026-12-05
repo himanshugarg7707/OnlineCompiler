@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { listCloudWorkspaces, loadCloudWorkspace, scheduleCloudWorkspaceSave } from '../services/workspaceCloudService';
 import { useApp } from '../context/AppContext';
 import {
   getSavedWorkspaces,
@@ -29,15 +30,25 @@ export default function WorkspacesModal({ isOpen, onClose }) {
 
   const [workspaces, setWorkspaces] = useState([]);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
+  const [cloudError, setCloudError] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     if (isOpen) {
-      setWorkspaces(getSavedWorkspaces());
+      const local = getSavedWorkspaces();
+      setWorkspaces(local);
+      setCloudError('');
+      listCloudWorkspaces().then((cloud) => {
+        if (cancelled) return;
+        setWorkspaces([...local, ...cloud.filter((item) => !local.some((saved) => saved.id === item.id))
+          .map((item) => ({ ...item, cloudOnly: true }))]);
+      }).catch((error) => { if (!cancelled) setCloudError(error.message); });
       const defaultName = `${detectedLanguage?.name || 'My'} Project (${files.length} files)`;
       setNewWorkspaceName(defaultName);
     }
+    return () => { cancelled = true; };
   }, [isOpen, files, detectedLanguage]);
 
   if (!isOpen) return null;
@@ -54,6 +65,7 @@ export default function WorkspacesModal({ isOpen, onClose }) {
       state.currentWorkspaceId,
       state.subjectId
     );
+    scheduleCloudWorkspaceSave(saved.id, saved);
     setWorkspaces(getSavedWorkspaces());
     dispatch({
       type: 'SET_CURRENT_WORKSPACE_META',
@@ -62,8 +74,15 @@ export default function WorkspacesModal({ isOpen, onClose }) {
     showToast(`Workspace "${saved.name}" saved! 💾`);
   };
 
-  const handleLoad = (ws) => {
+  const handleLoad = async (ws) => {
     if (!ws) return;
+    if (ws.cloudOnly) {
+      ws = await loadCloudWorkspace(ws.id);
+      if (!ws) {
+        setCloudError('Could not load this workspace. Try again.');
+        return;
+      }
+    }
     if (handleLoadWorkspaceState) {
       handleLoadWorkspaceState(ws);
     }
@@ -142,6 +161,7 @@ export default function WorkspacesModal({ isOpen, onClose }) {
 
         {/* Workspaces List */}
         <div className="workspaces-body">
+          {cloudError && <p role="alert">{cloudError}</p>}
           <div className="workspaces-list-header">
             <span>Your Workspaces ({workspaces.length})</span>
           </div>
@@ -192,21 +212,21 @@ export default function WorkspacesModal({ isOpen, onClose }) {
                       <button
                         className="btn-ws-icon"
                         onClick={(e) => handleStartRename(e, ws)}
-                        title="Rename workspace"
+                        disabled={ws.cloudOnly} title="Rename workspace"
                       >
                         <Edit2 size={12} />
                       </button>
                       <button
                         className="btn-ws-icon"
                         onClick={() => exportWorkspaceAsJson(ws)}
-                        title="Export workspace as JSON"
+                        disabled={ws.cloudOnly} title="Export workspace as JSON"
                       >
                         <Download size={12} />
                       </button>
                       <button
                         className="btn-ws-icon delete"
                         onClick={(e) => handleDelete(e, ws.id, ws.name)}
-                        title="Delete workspace"
+                        disabled={ws.cloudOnly} title="Delete workspace"
                       >
                         <Trash2 size={12} />
                       </button>

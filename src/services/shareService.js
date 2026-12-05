@@ -1,8 +1,9 @@
+import { workspaceKey } from './workspaceScope';
 // Code Sharing Service with LZ-String Compression & Lock Preservation
 import LZString from 'lz-string';
 import { getProtectedItems } from './securityService';
 
-const SECURITY_STORAGE_KEY = 'fullcode_protected_items_v1';
+const SECURITY_STORAGE_KEY = workspaceKey('fullcode_protected_items_v1');
 
 /**
  * Generate a shareable URL containing compressed code, workspace state, and security locks

@@ -177,6 +177,102 @@ async function tryLocalExecution(code, languageId, stdin = '', filename = '', fi
 }
 
 /**
+ * Bundle multi-file workspace dependencies into a single compilation unit for cloud execution
+ * (Java sibling classes, C/C++ local #include headers/sources).
+ */
+export function bundleWorkspaceFilesForCloud(code, languageId, allFiles = [], activeFilename = '') {
+  if (!Array.isArray(allFiles) || allFiles.length <= 1) return code;
+  const activeBase = String(activeFilename || '').split('/').pop();
+
+  if (languageId === 62) {
+    const siblings = allFiles.filter((f) => {
+      const base = String(f.name || '').split('/').pop();
+      return (
+        base.endsWith('.java') &&
+        base !== activeBase &&
+        f.content &&
+        f.content.trim() !== code.trim() &&
+        !/\bpublic\s+static\s+void\s+main\b/.test(f.content)
+      );
+    });
+    if (siblings.length === 0) return code;
+
+    const extraImports = new Set();
+    const helperBlocks = siblings.map((f) => {
+      let src = String(f.content || '');
+      src = src.replace(/^\s*package\s+[^;]+;\s*$/gm, '');
+      src = src.replace(/^\s*import\s+[^;]+;\s*$/gm, (imp) => {
+        extraImports.add(imp.trim());
+        return '';
+      });
+      src = src.replace(/\bpublic\s+(class|interface|enum|record)\b/g, '$1');
+      return `// ── Bundled from ${f.name} ──\n${src.trim()}`;
+    });
+
+    const importHeader = Array.from(extraImports).join('\n');
+    return `${importHeader ? importHeader + '\n\n' : ''}${code}\n\n${helperBlocks.join('\n\n')}`;
+  }
+
+  if (languageId === 50 || languageId === 54) {
+    const visited = new Set([activeBase]);
+    const resolveIncludes = (src, depth = 0) => {
+      if (depth > 4) return src;
+      return src.replace(/^\s*#include\s+"([^"]+)"\s*$/gm, (full, incPath) => {
+        const incName = incPath.split('/').pop();
+        if (visited.has(incName)) return `/* already included ${incName} */`;
+        const headerFile = allFiles.find((f) => f.name === incPath || f.name.endsWith('/' + incName) || f.name === incName);
+        if (!headerFile) return full;
+        visited.add(incName);
+        let combined = `/* ── ${headerFile.name} ── */\n${resolveIncludes(headerFile.content || '', depth + 1)}`;
+        const implStem = incName.replace(/\.(h|hpp)$/i, '');
+        const implFile = allFiles.find((f) => {
+          const b = f.name.split('/').pop();
+          return (b === `${implStem}.cpp` || b === `${implStem}.c`) && !visited.has(b);
+        });
+        if (implFile) {
+          visited.add(implFile.name.split('/').pop());
+          combined += `\n/* ── ${implFile.name} ── */\n${resolveIncludes(implFile.content || '', depth + 1)}`;
+        }
+        return combined;
+      });
+    };
+    return resolveIncludes(code);
+  }
+
+  return code;
+}
+
+/**
+ * Custom Self-Hosted Docker Runner (VITE_CUSTOM_RUNNER_URL or localStorage fullcode_custom_runner_url)
+ */
+async function customWorkerExecute(code, languageId, stdin = '', allFiles = [], filename = '') {
+  const configuredUrl =
+    (typeof localStorage !== 'undefined' && localStorage.getItem('fullcode_custom_runner_url')) ||
+    import.meta.env?.VITE_CUSTOM_RUNNER_URL ||
+    '';
+  const baseUrl = String(configuredUrl || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) return null;
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    const res = await fetch(`${baseUrl}/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, languageId, stdin, files: allFiles, filename }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data.success === 'boolean') return data;
+  } catch (err) {
+    console.warn('Custom runner worker unreachable, falling back:', err.message);
+  }
+  return null;
+}
+
+/**
  * Execute code with optimal execution engine
  */
 export async function executeCode(code, languageId, stdin = '', allFiles = [], filename = '') {
@@ -393,9 +489,12 @@ export async function executeCode(code, languageId, stdin = '', allFiles = [], f
     }
   }
 
-  // 6. Cloud Compiled Languages — Judge0 CE (fast primary) → Godbolt (secondary) → Wandbox (tertiary)
+  // 6. Cloud Compiled Languages — Custom Self-Hosted Worker → Judge0 CE → Piston → Godbolt → Wandbox
+  const bundledCode = bundleWorkspaceFilesForCloud(processedCode, languageId, allFiles, filename);
+  const customRes = await customWorkerExecute(processedCode, languageId, stdin, allFiles, filename);
+  if (customRes) return withCompilerMeta(customRes);
 
-  const result = await cloudExecuteWithFallback(processedCode, languageId, stdin);
+  const result = await cloudExecuteWithFallback(bundledCode, languageId, stdin);
   return withCompilerMeta(result);
 }
 

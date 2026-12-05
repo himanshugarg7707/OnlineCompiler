@@ -1,7 +1,6 @@
 // PDF Exam & Test Case Generation Service
 // Extracts text from uploaded PDF question papers, synthesizes test cases, progressive hints, and manages exam sessions
 import { getConfig } from './configService.js';
-import LZString from 'lz-string';
 
 const EXAM_STORAGE_KEY = 'fullcode_active_exam_session';
 const EXAM_HISTORY_KEY = 'fullcode_exam_history';
@@ -1291,57 +1290,6 @@ export function generateRandomTestCode() {
   return token;
 }
 
-/**
- * Encodes and compresses exam data into a shareable URL hash
- */
-export function generateExamShareUrl(examData) {
-  try {
-    const payload = {
-      v: 1,
-      exam: examData,
-      generatedAt: Date.now(),
-    };
-    const jsonStr = JSON.stringify(payload);
-    const compressed = LZString.compressToEncodedURIComponent(jsonStr);
-    const baseUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : '';
-    return `${baseUrl}#exam-share=${compressed}`;
-  } catch (err) {
-    console.error('Failed to generate exam share URL:', err);
-    return '';
-  }
-}
-
-/**
- * Decodes exam data from URL hash or query string
- */
-export function decodeExamShareUrl(hashString) {
-  try {
-    const hash = hashString || (typeof window !== 'undefined' ? window.location.hash : '');
-    if (!hash) return null;
-    let match = hash.match(/#exam-share=([^&]+)/);
-    if (!match) {
-      match = hash.match(/#exam=([^&]+)/);
-    }
-    if (!match && typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const queryPayload = params.get('exam-share') || params.get('exam');
-      if (queryPayload) {
-        match = [null, queryPayload];
-      }
-    }
-    if (!match || !match[1]) return null;
-
-    const decompressed = LZString.decompressFromEncodedURIComponent(match[1]);
-    if (!decompressed) return null;
-    const parsed = JSON.parse(decompressed);
-    return parsed.exam || parsed;
-  } catch (err) {
-    console.warn('Failed to decode exam share URL:', err);
-    return null;
-  }
-}
 
 /**
  * Compresses an uploaded image file down to max 800px JPEG to fit inside share URLs

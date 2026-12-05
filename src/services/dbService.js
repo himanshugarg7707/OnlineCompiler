@@ -135,6 +135,25 @@ export async function executeSql(database, query) {
   return { success: false, error: 'Database query execution failed' };
 }
 
+/** Execute a MySQL client script through the localhost Node API (secrets stay server-side). */
+export async function executeLocalMySql(query) {
+  const res = await apiFetch('/api/db/mysql/query', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+  });
+  const result = await res.json().catch(() => ({}));
+  if (!res.ok && !result.error) result.error = `Local MySQL request failed (${res.status}).`;
+  return result;
+}
+
+export async function getMySqlSchema(signal) {
+  const response = await apiFetch('/api/db/mysql/schema', { signal });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.schema) throw new Error(data?.error || 'Local MySQL schema is unavailable.');
+  return data.schema;
+}
+
 /**
  * Get schema of all tables in a database
  */
@@ -161,6 +180,7 @@ export async function getDatabaseSchema(database) {
       const isView = tbl.type === 'view' || Boolean(tbl.isView) || Boolean(tbl.query);
       const tableObj = {
         name: tbl.name || tblName,
+        foreignKeys: tbl.foreignKeys || [],
         columns: (tbl.columns || []).map((c) => ({
           name: c.name,
           type: c.type || 'TEXT',
@@ -175,11 +195,13 @@ export async function getDatabaseSchema(database) {
         isView,
         query: tbl.query || null,
         rowCount: tbl.rows ? tbl.rows.length : 0,
+        foreignKeys: tbl.foreignKeys || [],
         sql: tbl.sql || (isView ? `CREATE VIEW ${tbl.name || tblName} AS ${tbl.query || 'SELECT 1'};` : generateTableDdl(tableObj)),
         columns: (tbl.columns || []).map((c) => ({
           name: c.name,
           type: c.type || 'TEXT',
           isPrimaryKey: Boolean(c.isPk),
+          primaryKeyOrder: c.primaryKeyOrder,
           notNull: Boolean(c.notNull),
           defaultValue: c.default || null,
         })),

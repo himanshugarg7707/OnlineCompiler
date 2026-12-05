@@ -1,200 +1,160 @@
-// Real-Time Cross-Browser & Cloud Collaboration Relay Service
-// Works across Chrome, Safari, Firefox, different computers, localhost, and Vercel
+import { Router } from 'express';
 
-import express from 'express';
-
-const router = express.Router();
-
-// In-memory room store (per-instance + memory cache)
+const router = Router();
 const rooms = new Map();
+const roomLifetime = 30 * 60_000;
+const peerLifetime = 50_000;
+const roomPattern = /^ROOM-[A-Z0-9]{3,12}$/;
+const clientPattern = /^[a-f0-9-]{36}$/i;
+const allowedTypes = new Set(['CHAT_MESSAGE', 'USER_TYPING', 'PUSH_WORKSPACE']);
 
-function getOrCreateRoom(roomId) {
-  const cleanId = roomId.trim().toUpperCase();
-  if (!rooms.has(cleanId)) {
-    rooms.set(cleanId, {
-      roomId: cleanId,
-      createdAt: Date.now(),
-      peers: new Map(), // clientId -> { user, lastSeen }
-      messages: [],     // array of room message objects
-      snapshot: null,   // latest workspace files & folders
-    });
-  }
-  return rooms.get(cleanId);
-}
-
-// Clean up stale peers (inactive > 45 seconds)
-function cleanupStalePeers(room) {
+function getRoom(roomId) {
   const now = Date.now();
-  for (const [cId, peerData] of room.peers.entries()) {
-    if (now - peerData.lastSeen > 45000) {
-      room.peers.delete(cId);
-    }
+  for (const [id, room] of rooms) {
+    if (now - room.lastActive > roomLifetime) rooms.delete(id);
+  }
+  return rooms.get(roomId);
+}
+
+function prunePeers(room) {
+  const now = Date.now();
+  for (const [id, peer] of room.peers) {
+    if (now - peer.lastSeen > peerLifetime) room.peers.delete(id);
   }
 }
 
-/**
- * Join collaboration room
- * POST /api/collab/join
- */
+function roomData(room, since) {
+  const now = Date.now();
+  prunePeers(room);
+  return {
+    cursor: room.cursor,
+    messages: room.chat.filter(({ seq }) => seq > since),
+    peers: Array.from(room.peers, ([clientId, peer]) => ({
+      ...peer.user, clientId, typing: peer.typingUntil > now,
+    })),
+    snapshot: room.snapshot?.seq > since ? room.snapshot : null,
+  };
+}
+
+function notify(room) {
+  room.cursor++;
+  for (const wake of room.waiters) wake();
+}
+
+function filterProfile(profile) {
+  return {
+    username: typeof profile?.username === 'string' ? profile.username.trim().slice(0, 40) || 'Guest' : 'Guest',
+    avatarInitials: typeof profile?.avatarInitials === 'string' ? profile.avatarInitials.slice(0, 3) : 'GT',
+    avatarColor: /^#[a-f0-9]{6}$/i.test(profile?.avatarColor || '') ? profile.avatarColor : '#00d4ff',
+  };
+}
+
+function member(req, res, next) {
+  const { roomId, clientId, secret } = req.body || {};
+  const room = getRoom(roomId);
+  if (!room) return res.status(404).json({ error: 'This room has ended.' });
+  prunePeers(room);
+  const peer = room.peers.get(clientId);
+  if (!peer || peer.secret !== secret) return res.status(409).json({ error: 'Reconnect to this room.' });
+  room.lastActive = peer.lastSeen = Date.now();
+  req.room = room;
+  req.peer = peer;
+  next();
+}
+
 router.post('/join', (req, res) => {
-  try {
-    const { roomId, clientId, user } = req.body;
-    if (!roomId || !clientId) {
-      return res.status(400).json({ error: 'Missing roomId or clientId' });
-    }
-
-    const room = getOrCreateRoom(roomId);
-    cleanupStalePeers(room);
-
-    // Register this peer
-    room.peers.set(clientId, {
-      clientId,
-      user: user || { username: 'Guest', avatarInitials: 'GT', avatarColor: '#00d4ff' },
-      lastSeen: Date.now(),
-    });
-
-    // Record a PEER_JOIN message if not duplicate
-    const joinMsg = {
-      type: 'PEER_JOIN',
-      id: `join-${Date.now()}-${clientId}`,
-      roomId: room.roomId,
-      senderClientId: clientId,
-      user: user || { username: 'Guest', avatarInitials: 'GT', avatarColor: '#00d4ff' },
-      timestamp: Date.now(),
-    };
-    room.messages.push(joinMsg);
-    if (room.messages.length > 200) room.messages.shift();
-
-    const activePeersList = Array.from(room.peers.values()).map((p) => ({
-      ...p.user,
-      clientId: p.clientId,
-    }));
-
-    res.json({
-      ok: true,
-      roomId: room.roomId,
-      peers: activePeersList,
-      snapshot: room.snapshot,
-      messages: room.messages.slice(-30),
-    });
-  } catch (err) {
-    console.error('Error joining collab room:', err);
-    res.status(500).json({ error: err.message });
+  const { roomId, clientId, secret, user, create } = req.body || {};
+  if (!roomPattern.test(roomId || '') || !clientPattern.test(clientId || '') || !clientPattern.test(secret || '')) {
+    return res.status(400).json({ error: 'Invalid room code or connection.' });
   }
+  let room = getRoom(roomId);
+  if (room && create && room.peers.get(clientId)?.secret !== secret) {
+    return res.status(409).json({ error: 'That room code is in use. Create another room.' });
+  }
+  if (!room) {
+    if (!create) return res.status(404).json({ error: 'Room not found. Check the code or ask for a new invite.' });
+    if (rooms.size >= 64) return res.status(503).json({ error: 'Room capacity reached. Try again shortly.' });
+    room = { lastActive: Date.now(), cursor: 0, peers: new Map(), chat: [], snapshot: null, waiters: new Set() };
+    rooms.set(roomId, room);
+  }
+  prunePeers(room);
+  const previous = room.peers.get(clientId);
+  if (previous && previous.secret !== secret) return res.status(409).json({ error: 'Connection is already in use.' });
+  if (!previous && room.peers.size >= 32) return res.status(409).json({ error: 'This room is full.' });
+  room.lastActive = Date.now();
+  room.peers.set(clientId, { user: filterProfile(user), secret, lastSeen: room.lastActive, typingUntil: 0 });
+  notify(room);
+  res.json(roomData(room, 0));
 });
 
-/**
- * Publish message / code / file update to room
- * POST /api/collab/publish
- */
-router.post('/publish', (req, res) => {
-  try {
-    const { roomId, message } = req.body;
-    if (!roomId || !message) {
-      return res.status(400).json({ error: 'Missing roomId or message' });
-    }
+router.post('/poll', member, (req, res) => {
+  const { room } = req;
+  const requested = Number(req.body.since);
+  const since = Number.isSafeInteger(requested) && requested >= 0 && requested <= room.cursor ? requested : 0;
+  if (room.cursor > since) return res.json(roomData(room, since));
+  if (room.waiters.size >= 64) return res.status(429).json({ error: 'Too many room connections.' });
 
-    const room = getOrCreateRoom(roomId);
-    cleanupStalePeers(room);
-
-    const fullMessage = {
-      ...message,
-      roomId: room.roomId,
-      timestamp: message.timestamp || Date.now(),
-    };
-
-    // If PUSH_WORKSPACE, update room snapshot
-    if (message.type === 'PUSH_WORKSPACE' && Array.isArray(message.files)) {
-      room.snapshot = {
-        files: message.files,
-        folders: message.folders || [],
-        sender: message.sender,
-        note: message.note || 'Workspace snapshot',
-        timestamp: Date.now(),
-      };
-    }
-
-    room.messages.push(fullMessage);
-    if (room.messages.length > 200) room.messages.shift();
-
-    // Update sender's lastSeen if peer exists
-    if (message.senderClientId && room.peers.has(message.senderClientId)) {
-      const peer = room.peers.get(message.senderClientId);
-      peer.lastSeen = Date.now();
-    }
-
-    res.json({ ok: true, messageId: fullMessage.id || Date.now() });
-  } catch (err) {
-    console.error('Error publishing collab message:', err);
-    res.status(500).json({ error: err.message });
+  function cleanup() {
+    clearTimeout(timer);
+    room.waiters.delete(send);
+    res.off('close', cleanup);
   }
+  function send() {
+    cleanup();
+    if (!res.destroyed) res.json(roomData(room, since));
+  }
+
+  const timer = setTimeout(send, 8_000);
+  room.waiters.add(send);
+  res.once('close', cleanup);
 });
 
-/**
- * Poll for new messages, active peers, and latest snapshot
- * GET /api/collab/poll
- */
-router.get('/poll', (req, res) => {
-  try {
-    const { roomId, clientId, since } = req.query;
-    if (!roomId) {
-      return res.status(400).json({ error: 'Missing roomId query' });
+router.post('/publish', member, (req, res) => {
+  const { room, peer } = req;
+  const { clientId, message } = req.body;
+  if (!message || !allowedTypes.has(message.type)) return res.status(400).json({ error: 'Invalid room message.' });
+  if (message.type === 'USER_TYPING') {
+    const typingUntil = peer.typingUntil;
+    peer.typingUntil = message.isTyping === true ? Date.now() + 4_000 : 0;
+    if (!!peer.typingUntil !== !!typingUntil || typingUntil < Date.now()) notify(room);
+    return res.json({ ok: true });
+  }
+  if (!clientPattern.test(message.id || '')) return res.status(400).json({ error: 'Invalid message ID.' });
+  const existing = room.chat.find((event) => event.id === message.id && event.senderClientId === clientId);
+  if (existing) return res.json({ message: existing });
+  const now = Date.now();
+  const data = { id: message.id, type: message.type, senderClientId: clientId, sender: peer.user, timestamp: now, seq: room.cursor + 1 };
+  if (message.type === 'CHAT_MESSAGE') {
+    const text = typeof message.text === 'string' ? message.text.trim().slice(0, 4000) : '';
+    const snippet = message.codeSnippet;
+    const codeSnippet = typeof snippet?.code === 'string' && typeof snippet?.fileName === 'string'
+      ? { code: snippet.code.slice(0, 1500), fileName: snippet.fileName.slice(0, 140) }
+      : null;
+    if (!text && !codeSnippet) return res.status(400).json({ error: 'Write a message or attach code.' });
+    Object.assign(data, { text, codeSnippet });
+    peer.typingUntil = 0;
+    room.chat.push(data);
+    if (room.chat.length > 100) room.chat.shift();
+  } else {
+    if (!Array.isArray(message.files) || message.files.length > 100 ||
+        message.files.some((file) => typeof file?.name !== 'string' || typeof file?.content !== 'string')) {
+      return res.status(400).json({ error: 'Invalid workspace files.' });
     }
-
-    const room = getOrCreateRoom(roomId);
-    cleanupStalePeers(room);
-
-    // Heartbeat
-    if (clientId && room.peers.has(clientId)) {
-      const peer = room.peers.get(clientId);
-      peer.lastSeen = Date.now();
-    }
-
-    const sinceTs = since ? parseInt(since, 10) : 0;
-    const newMessages = room.messages.filter(
-      (m) => m.timestamp > sinceTs && m.senderClientId !== clientId
-    );
-
-    const activePeersList = Array.from(room.peers.values()).map((p) => ({
-      ...p.user,
-      clientId: p.clientId,
-    }));
-
-    res.json({
-      ok: true,
-      messages: newMessages,
-      peers: activePeersList,
-      snapshot: room.snapshot,
-      serverTime: Date.now(),
+    Object.assign(data, {
+      files: message.files,
+      folders: Array.isArray(message.folders) ? message.folders.filter((folder) => typeof folder === 'string') : [],
+      note: typeof message.note === 'string' ? message.note.slice(0, 240) : '',
     });
-  } catch (err) {
-    console.error('Error polling collab messages:', err);
-    res.status(500).json({ error: err.message });
+    room.snapshot = data;
   }
+  notify(room);
+  res.json({ message: data });
 });
 
-/**
- * Leave room
- * POST /api/collab/leave
- */
-router.post('/leave', (req, res) => {
-  try {
-    const { roomId, clientId, user } = req.body;
-    if (roomId && clientId && rooms.has(roomId)) {
-      const room = rooms.get(roomId);
-      room.peers.delete(clientId);
-      room.messages.push({
-        type: 'PEER_LEAVE',
-        roomId,
-        senderClientId: clientId,
-        user,
-        timestamp: Date.now(),
-      });
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+router.post('/leave', member, (req, res) => {
+  req.room.peers.delete(req.body.clientId);
+  notify(req.room);
+  res.json({ ok: true });
 });
 
 export default router;

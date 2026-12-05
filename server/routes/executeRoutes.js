@@ -1,9 +1,16 @@
 import { Router } from 'express';
+import { spawn, execFile } from 'child_process';
+import { promisify } from 'util';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { executeSqlQuery } from '../dbManager.js';
 import { detectLocalCompilers, executeCodeLocally } from '../localRunner.js';
 import { isHostedEnvironment } from '../hostedMode.js';
 
+const execFileAsync = promisify(execFile);
 const router = Router();
+const interactiveSessions = new Map();
 
 // GET /api/execute/status - Check local compiler availability and system environment
 router.get(['/status', '/local-status'], async (req, res) => {
@@ -27,8 +34,9 @@ router.get(['/status', '/local-status'], async (req, res) => {
 
 // POST /api/execute - Fast backend execution endpoint (Local Native Compilers + SQL)
 router.post('/', async (req, res) => {
+  if (isHostedEnvironment()) return res.json({ useClientRunner: true });
   const startTime = performance.now();
-  const { code, languageId, stdin = '', database = 'main_db', preferLocal = true, filename = '', files = [] } = req.body;
+  const { code, languageId, stdin = '', database = 'main_db', preferLocal = true, filename = '', files = [] } = req.body || {};
 
   if (!code) {
     return res.json({
@@ -38,10 +46,6 @@ router.post('/', async (req, res) => {
       time: '0.000',
     });
   }
-
-  // Hosted APIs run away from the user's computer. Keep compilation and SQL
-  // execution in the client runner instead of executing submitted code here.
-  if (isHostedEnvironment()) return res.json({ useClientRunner: true });
 
   // 1. SQL Execution via native fast SQLite backend
   if (languageId === 82) {
@@ -135,6 +139,118 @@ router.post('/', async (req, res) => {
   return res.json({
     useClientRunner: true,
   });
+});
+
+// ─── Interactive Live Stdin Execution (Streaming SSE + Stdin Pipe) ───────────
+router.post('/interactive/start', async (req, res) => {
+  if (isHostedEnvironment()) {
+    return res.status(403).json({ success: false, error: 'Live interactive PTY/stdin streaming requires local/desktop runtime or a custom runner worker.' });
+  }
+  const { code = '', languageId, files = [], filename = '' } = req.body || {};
+  const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-pty-'));
+
+  try {
+    if (Array.isArray(files)) {
+      for (const f of files) {
+        if (!f?.name) continue;
+        const clean = String(f.name).replace(/^\/+/, '').replace(/\.\./g, '_');
+        const dest = path.join(tempDir, clean);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, f.content || '', 'utf8');
+      }
+    }
+
+    let cmd = '';
+    let args = [];
+    if (languageId === 71) {
+      const src = path.join(tempDir, 'main.py');
+      fs.writeFileSync(src, code, 'utf8');
+      cmd = process.platform === 'win32' ? 'python' : 'python3';
+      args = ['-u', src];
+    } else if (languageId === 63) {
+      const src = path.join(tempDir, 'main.js');
+      fs.writeFileSync(src, code, 'utf8');
+      cmd = 'node';
+      args = [src];
+    } else if (languageId === 62) {
+      const classMatch = code.match(/\b(?:public\s+)?class\s+([A-Za-z0-9_$]+)/);
+      const className = classMatch?.[1] || (filename?.replace(/\.java$/, '') || 'Main');
+      const srcPath = path.join(tempDir, `${className}.java`);
+      fs.writeFileSync(srcPath, code, 'utf8');
+      await execFileAsync('javac', ['-d', tempDir, srcPath], { cwd: tempDir, timeout: 15000 });
+      cmd = 'java';
+      args = ['-cp', tempDir, className];
+    } else if (languageId === 54 || languageId === 50) {
+      const isCpp = languageId === 54;
+      const src = path.join(tempDir, isCpp ? 'main.cpp' : 'main.c');
+      const bin = path.join(tempDir, process.platform === 'win32' ? 'a.exe' : 'a.out');
+      fs.writeFileSync(src, code, 'utf8');
+      await execFileAsync(isCpp ? 'g++' : 'gcc', [src, '-o', bin], { cwd: tempDir, timeout: 15000 });
+      cmd = bin;
+      args = [];
+    } else {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      return res.status(400).json({ success: false, error: 'Interactive mode supports Python, Java, C, C++, and JavaScript.' });
+    }
+
+    const proc = spawn(cmd, args, { cwd: tempDir });
+    const session = { proc, tempDir, listeners: new Set(), buffer: [], closed: false };
+    interactiveSessions.set(sessionId, session);
+
+    const emit = (type, data) => {
+      const payload = `data: ${JSON.stringify({ type, data })}\n\n`;
+      session.buffer.push(payload);
+      for (const client of session.listeners) {
+        client.write(payload);
+      }
+    };
+
+    proc.stdout.on('data', (chunk) => emit('stdout', chunk.toString()));
+    proc.stderr.on('data', (chunk) => emit('stderr', chunk.toString()));
+    proc.on('close', (exitCode) => {
+      session.closed = true;
+      emit('exit', `Process exited with code ${exitCode ?? 0}`);
+      for (const client of session.listeners) client.end();
+      setTimeout(() => {
+        interactiveSessions.delete(sessionId);
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+      }, 30_000);
+    });
+
+    return res.json({ success: true, sessionId });
+  } catch (err) {
+    try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
+    return res.status(400).json({ success: false, error: err.stderr || err.message || 'Failed to start interactive session.' });
+  }
+});
+
+router.get('/interactive/stream/:sessionId', (req, res) => {
+  const session = interactiveSessions.get(req.params.sessionId);
+  if (!session) return res.status(404).end();
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  for (const msg of session.buffer) res.write(msg);
+  if (session.closed) return res.end();
+  session.listeners.add(res);
+  req.on('close', () => session.listeners.delete(res));
+});
+
+router.post('/interactive/input/:sessionId', (req, res) => {
+  const session = interactiveSessions.get(req.params.sessionId);
+  if (!session || session.closed) return res.status(404).json({ success: false, error: 'Session ended.' });
+  const input = String(req.body?.input ?? '');
+  session.proc.stdin.write(input + '\n');
+  return res.json({ success: true });
+});
+
+router.post('/interactive/stop/:sessionId', (req, res) => {
+  const session = interactiveSessions.get(req.params.sessionId);
+  if (session && !session.closed) {
+    session.proc.kill('SIGKILL');
+  }
+  return res.json({ success: true });
 });
 
 export default router;

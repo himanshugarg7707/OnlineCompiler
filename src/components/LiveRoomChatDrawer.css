@@ -697,3 +697,5 @@
 .btn-send-chat:not(:disabled):hover {
   filter: brightness(1.15);
 }
+
+.chat-send-error { color: var(--accent-red, #fb7185); padding: .45rem .75rem; margin: 0; font-size: .8rem; }

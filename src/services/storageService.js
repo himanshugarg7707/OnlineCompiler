@@ -1,3 +1,4 @@
+import { workspaceKey } from './workspaceScope';
 // Permanent Memory, Cookies, and Browser Storage Persistence Service
 
 const COOKIE_CONSENT_KEY = 'fullcode_cookie_consent';
@@ -195,7 +196,7 @@ export function setIncognitoActive(active) {
 export function hasPersistedDataInLocalStorage() {
   try {
     if (typeof window === 'undefined') return false;
-    const raw = localStorage.getItem('fullcode_files_v3');
+    const raw = localStorage.getItem(workspaceKey('fullcode_files_v3'));
     return Boolean(raw && raw !== '[]');
   } catch {
     return false;

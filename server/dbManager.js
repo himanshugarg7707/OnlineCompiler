@@ -1135,8 +1135,9 @@ export async function getDatabaseSchema(dbName = 'main_db') {
   const fullSchema = [];
 
   for (const table of tables) {
+    const quotedName = `"${table.name.replaceAll('"', '""')}"`;
     const columns = await new Promise((resolve) => {
-      db.all(`PRAGMA table_info("${table.name}");`, (err, rows) => {
+      db.all(`PRAGMA table_info(${quotedName});`, (err, rows) => {
         if (err || !rows) return resolve([]);
         resolve(
           rows.map((r) => ({
@@ -1144,6 +1145,7 @@ export async function getDatabaseSchema(dbName = 'main_db') {
             type: r.type || 'TEXT',
             notNull: Boolean(r.notnull),
             isPrimaryKey: Boolean(r.pk),
+            primaryKeyOrder: r.pk,
             defaultValue: r.dflt_value,
           }))
         );
@@ -1151,17 +1153,21 @@ export async function getDatabaseSchema(dbName = 'main_db') {
     });
 
     const countRow = await new Promise((resolve) => {
-      db.get(`SELECT COUNT(*) as count FROM "${table.name}";`, (err, row) => {
+      db.get(`SELECT COUNT(*) as count FROM ${quotedName};`, (err, row) => {
         resolve(row ? row.count : 0);
       });
     });
 
+    const foreignKeys = table.type === 'table' ? await new Promise((resolve) => {
+      db.all(`PRAGMA foreign_key_list(${quotedName});`, (error, rows) => resolve(error ? [] : rows));
+    }) : [];
     fullSchema.push({
       tableName: table.name,
       type: table.type,
       rowCount: countRow,
       sql: table.sql || null,
       columns,
+      foreignKeys,
     });
   }
 

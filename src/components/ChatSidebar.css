@@ -312,3 +312,12 @@
     min-width: 100vw;
   }
 }
+
+/* Lucia conversation controls */
+.chat-sidebar .lucia-context-strip{display:flex;justify-content:space-between;gap:12px;padding:9px 16px;border-bottom:1px solid var(--border-primary);color:var(--text-secondary);font-size:11px}
+.chat-sidebar .lucia-context-strip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-sidebar .lucia-message-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.chat-sidebar .lucia-message-actions button{background:var(--bg-secondary);border:1px solid var(--border-primary);color:var(--text-secondary);padding:5px 9px;border-radius:7px;cursor:pointer;font-size:11px}
+.chat-sidebar .lucia-message-actions button:hover{color:var(--text-primary);border-color:var(--accent-cyan)}
+.chat-sidebar .chat-input{resize:vertical;min-height:66px;max-height:180px;line-height:1.5;font-family:inherit}
+.chat-sidebar .chat-messages{min-height:0}.chat-sidebar .chat-message{flex-shrink:0}.chat-sidebar .message-bubble{min-width:0;overflow-wrap:anywhere}.chat-sidebar button:disabled{opacity:.5;cursor:not-allowed}

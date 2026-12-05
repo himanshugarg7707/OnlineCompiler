@@ -46,7 +46,6 @@ import {
 } from '../services/securityService';
 import {
   getActiveUser,
-  getAllUsers,
   logoutUser,
   updateUserProfile,
 } from '../services/authService';
@@ -304,15 +303,16 @@ export default function SettingsModal() {
       avatarColor: editColor,
     });
     if (updated) {
-      await handleSwitchUser(updated);
+      dispatch({ type: 'SET_ACTIVE_USER', payload: updated });
       showToast('Profile avatar updated! ✨');
+    } else {
+      showToast('Could not save the avatar. Check your initials and connection.');
     }
   };
 
   // Logout action in settings
-  const handleSettingsLogout = () => {
-    handleLogoutUser();
-    dispatch({ type: 'TOGGLE_SETTINGS' });
+  const handleSettingsLogout = async () => {
+    if (await handleLogoutUser()) dispatch({ type: 'TOGGLE_SETTINGS' });
   };
 
   const handleRequestPersist = async () => {
@@ -476,59 +476,12 @@ export default function SettingsModal() {
                   </button>
                 </div>
 
-                {/* Switch Profiles Section */}
-                <div className="account-switch-profiles-section">
-                  <div className="switch-profiles-title-row">
-                    <div className="switch-title-label">
-                      <Users size={14} />
-                      <strong>Switch Profile ({Object.values(getAllUsers()).length} accounts)</strong>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn-add-profile-mini"
-                      onClick={() => {
-                        dispatch({ type: 'TOGGLE_SETTINGS' });
-                        dispatch({ type: 'SET_AUTH_MODAL', payload: true });
-                      }}
-                      title="Add or Login to another account"
-                    >
-                      <UserPlus size={13} />
-                      <span>+ Add / Login Profile</span>
-                    </button>
-                  </div>
-
-                  <div className="switch-profiles-grid">
-                    {Object.values(getAllUsers()).map((u) => {
-                      const isCurrent = u.id === activeUser?.id;
-                      return (
-                        <div
-                          key={u.id}
-                          className={`switch-profile-card ${isCurrent ? 'current-active' : ''}`}
-                          onClick={() => {
-                            if (!isCurrent) {
-                              handleSwitchUser(u);
-                              showToast(`Switched profile to ${u.username} (${u.avatarInitials}) 👤`);
-                            }
-                          }}
-                        >
-                          <div
-                            className="switch-profile-avatar"
-                            style={{ background: u.avatarColor || 'var(--accent-cyan)' }}
-                          >
-                            {u.avatarInitials}
-                          </div>
-                          <div className="switch-profile-info">
-                            <strong>{u.username}</strong>
-                            <span className="profile-badge-status">
-                              {isCurrent ? '✓ Active Profile' : 'Click to Switch'}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <button type="button" className="btn-add-profile-mini" onClick={() => {
+                  dispatch({ type: 'TOGGLE_SETTINGS' });
+                  dispatch({ type: 'SET_AUTH_MODAL', payload: true });
+                }}>
+                  <Users size={14} /> Switch account
+                </button>
               </div>
             ) : (
               <div className="account-guest-box">

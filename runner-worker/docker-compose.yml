@@ -1,0 +1,14 @@
+services:
+  runner:
+    build: .
+    ports:
+      - "7070:7070"
+    environment:
+      - PORT=7070
+      - RUNNER_TIMEOUT_MS=15000
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"

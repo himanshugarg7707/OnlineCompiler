@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import SqlSchemaDiagram from './SqlSchemaDiagram';
 import { useApp } from '../context/AppContext';
 import {
   getDatabasesList,
   createNewDatabase,
   deleteExistingDatabase,
   getDatabaseSchema,
+  getMySqlSchema,
   getTableRows,
+  executeLocalMySql,
 } from '../services/dbService';
 import {
   Database,
@@ -27,7 +30,7 @@ import {
   Play,
 } from 'lucide-react';
 import './DatabasePanel.css';
-import { executeCode } from '../services/judge0Service';
+import { executeCode, isLocalEnvironment } from '../services/judge0Service';
 
 export default function DatabasePanel() {
   const { handleCodeChange, handleSelectLanguage } = useApp();
@@ -78,6 +81,19 @@ export default function DatabasePanel() {
   const [queryResult, setQueryResult] = useState(null);
   const [queryRunning, setQueryRunning] = useState(false);
   const [sqlLowerView, setSqlLowerView] = useState('results');
+  const [mySqlDiagram, setMySqlDiagram] = useState({ schema: null, status: '' });
+  useEffect(() => {
+    if (sqlLowerView !== 'diagram' || sqlDialect !== 'mysql') return;
+    const controller = new AbortController();
+    setMySqlDiagram({ schema: null, status: 'Loading MySQL schema…' });
+    getMySqlSchema(controller.signal).then((schema) => {
+      if (!controller.signal.aborted) setMySqlDiagram({ schema, status: '' });
+    }).catch((error) => {
+      if (!controller.signal.aborted) setMySqlDiagram({ schema: null, status: error.message });
+    });
+    return () => controller.abort();
+  }, [sqlLowerView, sqlDialect]);
+
   const [sqlResultTab, setSqlResultTab] = useState('grid');
   const [copiedSqlResult, setCopiedSqlResult] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -381,16 +397,27 @@ export default function DatabasePanel() {
     try {
       localStorage.setItem('fullcode_active_db', selectedDb);
       const executableSql = sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-      const mysqlProgramSyntax = /\bCONTINUE\s+HANDLER\b|\bDECLARE\b[\s\S]*\bCURSOR\b|\b(?:OPEN|FETCH|CLOSE)\s+[A-Za-z_][\w$]*/i.test(executableSql);
       const oracleProgramSyntax = /\bCREATE\s+OR\s+REPLACE\s+PROCEDURE\b|\bDBMS_OUTPUT\b|%NOTFOUND|\bCURSOR\s+[A-Za-z_][\w$]*\s+IS\b|\bFETCH\s+FIRST\s+\d+\s+ROWS\s+ONLY\b/i.test(executableSql);
-      const hasRoutineCommand = /\bCREATE\s+PROCEDURE\b|\bCALL\s+[a-zA-Z_][\w$]*\s*\(/i.test(executableSql);
-      if ((sqlDialect === 'mysql' && mysqlProgramSyntax && !hasRoutineCommand) || (sqlDialect === 'oracle' && oracleProgramSyntax)) {
-        const message = sqlDialect === 'mysql'
-          ? `This cursor statement must be inside a complete CREATE PROCEDURE or CALL a procedure created earlier. SQL Studio supports the common cursor loop pattern in its SQL sandbox.`
-          : `This script uses Oracle PL/SQL syntax, but SQL Studio is connected to SQLite. Connect an Oracle server to execute this script.`;
+      if (sqlDialect === 'mysql' && !isLocalEnvironment()) {
+        const message = 'Live MySQL execution is available from the localhost app when its local API is running. Hosted SQL Studio runs SQLite and cannot execute MySQL statements.';
         setQueryResult({ success: false, error: message, output: message });
         setSqlResultTab('output');
         setConsoleHistory((history) => [...history, { sql, message, success: false, time: new Date().toLocaleTimeString() }]);
+        return;
+      }
+      if (sqlDialect === 'oracle' && oracleProgramSyntax) {
+        const message = 'Oracle PL/SQL execution is not configured in this SQL Studio.';
+        setQueryResult({ success: false, error: message, output: message });
+        setSqlResultTab('output');
+        setConsoleHistory((history) => [...history, { sql, message, success: false, time: new Date().toLocaleTimeString() }]);
+        return;
+      }
+      if (sqlDialect === 'mysql') {
+        const result = await executeLocalMySql(sql);
+        setQueryResult(result);
+        setSqlResultTab(result?.success === false ? 'output' : 'grid');
+        setConsoleHistory((history) => [...history, { sql, message: result?.error || result?.output || 'MySQL script completed.', success: result?.success !== false, time: new Date().toLocaleTimeString() }]);
+        if (result?.success !== false) window.dispatchEvent(new CustomEvent('database-updated', { detail: { database: selectedDb } }));
         return;
       }
       const result = await executeCode(sql, 82, '', [], activeQueryFile?.name || 'query.sql');
@@ -665,7 +692,7 @@ SELECT * FROM ${selectedTable || 'customers'} LIMIT 10;`;
             <button type="button" className="sql-file-add" onClick={addQueryFile} title="New SQL file" aria-label="New SQL file"><Plus size={14} /></button>
             <div className="sql-file-actions"><input ref={sqlFileInputRef} type="file" accept=".sql,.txt,text/sql,text/plain" multiple hidden onChange={importQueryFiles} /><button type="button" onClick={() => sqlFileInputRef.current?.click()}>Open .sql</button><button type="button" onClick={downloadQueryFile}>Download</button></div>
           </div>
-          {sqlDialect !== 'sqlite' && <div className="sql-dialect-notice">{sqlDialect === 'oracle' ? 'Oracle templates are for reference. Run Query currently uses this workspace’s SQLite engine; Oracle PL/SQL cannot execute here.' : 'Common MySQL stored procedures and cursor loops run in SQL Studio’s sandbox. Advanced MySQL server-specific features may behave differently from a live MySQL server.'}</div>}
+          {sqlDialect !== 'sqlite' && <div className="sql-dialect-notice">{sqlDialect === 'oracle' ? 'Oracle PL/SQL execution is not configured. MySQL queries can run against the local MySQL server when SQL Studio is opened on localhost.' : 'MySQL dialect sends the complete script to your localhost MySQL server. DELIMITER directives are handled by SQL Studio; credentials remain in the local server environment.'}</div>}
           <textarea ref={queryEditorRef} aria-label="SQL query editor" spellCheck="false" value={query} onChange={(event) => setQuery(event.target.value)} onSelect={(event) => setSelectedSql(event.currentTarget.value.slice(event.currentTarget.selectionStart, event.currentTarget.selectionEnd))} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); const selection = event.currentTarget.value.slice(event.currentTarget.selectionStart, event.currentTarget.selectionEnd); runQuery(selection.trim() ? { sql: selection } : {}); } }} />
         </section>
         <div
@@ -695,6 +722,7 @@ SELECT * FROM ${selectedTable || 'customers'} LIMIT 10;`;
             </button>
             <button type="button" role="tab" aria-selected={sqlLowerView === 'table'} className={sqlLowerView === 'table' ? 'active' : ''} onClick={() => setSqlLowerView('table')}>Table View</button>
             <button type="button" role="tab" aria-selected={sqlLowerView === 'console'} className={sqlLowerView === 'console' ? 'active' : ''} onClick={() => setSqlLowerView('console')}><Terminal size={13} /> SQL Console</button>
+            <button type="button" role="tab" aria-selected={sqlLowerView === 'diagram'} className={sqlLowerView === 'diagram' ? 'active' : ''} onClick={() => setSqlLowerView('diagram')}><Layers size={13} /> Schema Diagram</button>
           </div>
           {sqlLowerView === 'results' ? (
             <section className="sql-results-workspace" aria-label="Query output and result grid">
@@ -727,6 +755,19 @@ SELECT * FROM ${selectedTable || 'customers'} LIMIT 10;`;
                 </div>
               )}
             </section>
+          ) : sqlLowerView === 'diagram' ? (
+            sqlDialect === 'mysql' && !mySqlDiagram.schema
+              ? <div className="sql-empty-result" role="status">{mySqlDiagram.status}</div>
+              : sqlDialect !== 'mysql' && schema?.database !== selectedDb
+                ? <div className="sql-empty-result" role="status">Loading database schema…</div>
+                : <SqlSchemaDiagram key={sqlDialect === 'mysql' ? mySqlDiagram.schema.database : selectedDb}
+                    schema={sqlDialect === 'mysql' ? mySqlDiagram.schema : schema}
+                    dialect={sqlDialect === 'mysql' ? 'mysql' : 'sqlite'}
+                    onJoin={(sql) => {
+                      if (sqlDialect === 'oracle') changeSqlDialect('sqlite');
+                      openTemplate('schema_join', sql);
+                      queryEditorRef.current?.focus();
+                    }} />
           ) : sqlLowerView === 'console' ? (
             <section className="sql-console" aria-label="SQL console">
               <div className="sql-console-head"><Terminal size={14} /> SQLite console · {selectedDb}<button type="button" onClick={() => setConsoleHistory([])} disabled={!consoleHistory.length}>Clear</button></div>

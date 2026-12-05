@@ -13,6 +13,7 @@ import fsRoutes from './routes/fsRoutes.js';
 import workspaceRoutes from './routes/workspaceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import assessmentRoutes from './routes/assessmentRoutes.js';
+import packageRoutes from './routes/packageRoutes.js';
 import { createAccountProxy } from './accountProxy.js';
 import authRoutes from './routes/authRoutes.js';
 import { seedSampleDatabases } from './dbManager.js';
@@ -110,6 +111,7 @@ app.use(['/api/auth', '/auth'], express.json({ limit: '16kb' }), authRoutes);
 app.use('/api/assessments', assessmentRoutes);
 app.use(['/api/workspaces', '/workspaces'], workspaceRoutes);
 app.use(['/api/ai', '/ai'], aiRoutes);
+app.use(['/api/packages', '/packages'], localMachineOnly, localBody, packageRoutes);
 
 app.use(['/api', '/auth', '/workspaces', '/db', '/execute', '/terminal', '/fs', '/collab', '/ai'], (_req, res) => {
   res.status(404).json({ success: false, error: 'API route not found.' });

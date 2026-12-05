@@ -322,14 +322,14 @@ export default function PracticePanel() {
               if (typeof window !== 'undefined') window.location.hash = '#/exam';
               dispatch({ type: 'NAVIGATE_PAGE', payload: 'exam' });
             }}
-            title="Upload Question Paper PDF to generate tests & start proctored exam"
+            title="Open Exams and Assignments"
           >
             <div className="exam-callout-icon">
               <FileCheck2 size={18} />
             </div>
             <div className="exam-callout-text">
-              <strong>Upload PDF Exam Paper</strong>
-              <span>AI generates test cases & starts proctored exam</span>
+              <strong>Exams and Assignments</strong>
+              <span>Take a sample exam or open Creator Studio if your account is approved.</span>
             </div>
             <ArrowRight size={14} className="exam-callout-arrow" />
           </div>

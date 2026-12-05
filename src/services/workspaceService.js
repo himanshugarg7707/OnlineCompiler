@@ -1,5 +1,6 @@
+import { workspaceKey } from './workspaceScope';
 // Named Workspaces Storage & Management Service
-const WORKSPACES_STORAGE_KEY = 'fullcode_saved_workspaces_v1';
+const WORKSPACES_STORAGE_KEY = workspaceKey('fullcode_saved_workspaces_v1');
 
 export function getSavedWorkspaces() {
   try {
@@ -11,7 +12,7 @@ export function getSavedWorkspaces() {
   }
 }
 
-export const CURRENT_WORKSPACE_STORAGE_KEY = 'fullcode_active_workspace_meta_v1';
+export const CURRENT_WORKSPACE_STORAGE_KEY = workspaceKey('fullcode_active_workspace_meta_v1');
 
 export function getCurrentWorkspaceMeta() {
   try {

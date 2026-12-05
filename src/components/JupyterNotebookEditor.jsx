@@ -2683,7 +2683,7 @@ table.dataframe tr:hover { background: rgba(88, 166, 255, 0.08); }
                                   title={`Visualization Cell ${idx + 1}`}
                                   className="jupyter-map-frame"
                                   style={cell.html.includes('<table') ? { height: '220px', background: '#0d1117' } : {}}
-                                  sandbox="allow-scripts allow-same-origin"
+                                  sandbox="allow-scripts"
                                 />
                               </div>
                             )}

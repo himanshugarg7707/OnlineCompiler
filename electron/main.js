@@ -78,6 +78,7 @@ async function startEmbeddedServer() {
         ...process.env,
         PORT: String(PORT),
         NODE_ENV: 'production',
+        FULLCODE_RUNTIME: 'desktop',
         SERVE_STATIC: '1',
       },
       stdio: 'pipe',

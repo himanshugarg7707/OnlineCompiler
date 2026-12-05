@@ -1,0 +1,221 @@
+Server version
+mysql> SELECT VERSION() AS MySQL_Version;
++---------------+
+| MySQL_Version |
++---------------+
+| 8.0.46        |
++---------------+
+
+
+Table inventory
+mysql> SHOW FULL TABLES;
++---------------------------------------------+------------+
+| Tables_in_smart_classroom_phase3_2510992793 | Table_type |
++---------------------------------------------+------------+
+| Assignment                                  | BASE TABLE |
+| Attendance                                  | BASE TABLE |
+| attendance_phase2                           | VIEW       |
+| Calendar_Date                               | BASE TABLE |
+| Class_Schedule                              | BASE TABLE |
+| Classroom                                   | BASE TABLE |
+| Course                                      | BASE TABLE |
+| Department                                  | BASE TABLE |
+| Enrollment                                  | BASE TABLE |
+| Examination                                 | BASE TABLE |
+| Faculty                                     | BASE TABLE |
+| Learning_Resource                           | BASE TABLE |
+| Result                                      | BASE TABLE |
+| schedule_phase2                             | VIEW       |
+| Student                                     | BASE TABLE |
+| Submission                                  | BASE TABLE |
+| Teaching_Assignment                         | BASE TABLE |
++---------------------------------------------+------------+
+
+
+Sample records in every table
+mysql> SELECT 'Department' AS Table_Name, COUNT(*) AS Row_Count FROM Department
+UNION ALL
+SELECT 'Student' AS Table_Name, COUNT(*) AS Row_Count FROM Student
+UNION ALL
+SELECT 'Faculty' AS Table_Name, COUNT(*) AS Row_Count FROM Faculty
+UNION ALL
+SELECT 'Course' AS Table_Name, COUNT(*) AS Row_Count FROM Course
+UNION ALL
+SELECT 'Enrollment' AS Table_Name, COUNT(*) AS Row_Count FROM Enrollment
+UNION ALL
+SELECT 'Teaching_Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Teaching_Assignment
+UNION ALL
+SELECT 'Classroom' AS Table_Name, COUNT(*) AS Row_Count FROM Classroom
+UNION ALL
+SELECT 'Class_Schedule' AS Table_Name, COUNT(*) AS Row_Count FROM Class_Schedule
+UNION ALL
+SELECT 'Attendance' AS Table_Name, COUNT(*) AS Row_Count FROM Attendance
+UNION ALL
+SELECT 'Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Assignment
+UNION ALL
+SELECT 'Submission' AS Table_Name, COUNT(*) AS Row_Count FROM Submission
+UNION ALL
+SELECT 'Examination' AS Table_Name, COUNT(*) AS Row_Count FROM Examination
+UNION ALL
+SELECT 'Result' AS Table_Name, COUNT(*) AS Row_Count FROM Result
+UNION ALL
+SELECT 'Learning_Resource' AS Table_Name, COUNT(*) AS Row_Count FROM Learning_Resource
+UNION ALL
+SELECT 'Calendar_Date' AS Table_Name, COUNT(*) AS Row_Count FROM Calendar_Date;
++---------------------+-----------+
+| Table_Name          | Row_Count |
++---------------------+-----------+
+| Department          |         2 |
+| Student             |         2 |
+| Faculty             |         2 |
+| Course              |         2 |
+| Enrollment          |         3 |
+| Teaching_Assignment |         2 |
+| Classroom           |         2 |
+| Class_Schedule      |         2 |
+| Attendance          |         3 |
+| Assignment          |         2 |
+| Submission          |         2 |
+| Examination         |         2 |
+| Result              |         2 |
+| Learning_Resource   |         2 |
+| Calendar_Date       |         2 |
++---------------------+-----------+
+
+
+Enrollment JOIN
+mysql> SELECT s.Student_ID, s.First_Name, c.Course_Code, e.Academic_Year
+FROM Enrollment e JOIN Student s USING(Student_ID)
+JOIN Course c USING(Course_ID) ORDER BY e.Enrollment_ID;
++------------+------------+-------------+---------------+
+| Student_ID | First_Name | Course_Code | Academic_Year |
++------------+------------+-------------+---------------+
+|          1 | Alankrit   | 24CSE0209   | 2026-2027     |
+|          2 | Riya       | 24CSE0209   | 2026-2027     |
+|          1 | Alankrit   | 24MAT0201   | 2026-2027     |
++------------+------------+-------------+---------------+
+
+
+Attendance JOIN and restored date
+mysql> SELECT a.Attendance_ID, s.First_Name, c.Course_Code,
+ a.Attendance_Date, d.Day, a.Attendance_Status
+FROM Attendance_Phase2 a JOIN Student s USING(Student_ID)
+JOIN Class_Schedule cs USING(Schedule_ID)
+JOIN Calendar_Date d ON d.Class_Date=cs.Class_Date
+JOIN Course c ON c.Course_ID=cs.Course_ID ORDER BY a.Attendance_ID;
++---------------+------------+-------------+-----------------+---------+-------------------+
+| Attendance_ID | First_Name | Course_Code | Attendance_Date | Day     | Attendance_Status |
++---------------+------------+-------------+-----------------+---------+-------------------+
+|             1 | Alankrit   | 24CSE0209   | 2026-11-23      | Monday  | Present           |
+|             2 | Riya       | 24CSE0209   | 2026-11-23      | Monday  | Late              |
+|             3 | Alankrit   | 24MAT0201   | 2026-11-24      | Tuesday | Present           |
++---------------+------------+-------------+-----------------+---------+-------------------+
+
+
+Result JOIN
+mysql> SELECT s.First_Name, c.Course_Code, ex.Exam_Name,
+ r.Marks_Obtained, ex.Maximum_Marks, r.Grade
+FROM Result r JOIN Student s USING(Student_ID)
+JOIN Examination ex USING(Exam_ID)
+JOIN Course c USING(Course_ID) ORDER BY r.Result_ID;
++------------+-------------+-----------+----------------+---------------+-------+
+| First_Name | Course_Code | Exam_Name | Marks_Obtained | Maximum_Marks | Grade |
++------------+-------------+-----------+----------------+---------------+-------+
+| Alankrit   | 24CSE0209   | Mid Term  |          43.00 |         50.00 | A     |
+| Alankrit   | 24MAT0201   | Mid Term  |          45.00 |         50.00 | A     |
++------------+-------------+-----------+----------------+---------------+-------+
+
+
+Lossless date reconstruction
+mysql> SELECT
+ (SELECT COUNT(*) FROM Attendance) AS Attendance_Base,
+ (SELECT COUNT(*) FROM Attendance_Phase2) AS Attendance_Restored,
+ (SELECT COUNT(*) FROM Class_Schedule) AS Schedule_Base,
+ (SELECT COUNT(*) FROM Schedule_Phase2) AS Schedule_Restored,
+ (SELECT COUNT(*) FROM Class_Schedule s LEFT JOIN Calendar_Date d
+ ON s.Class_Date=d.Class_Date WHERE d.Class_Date IS NULL) AS Missing_Dates;
++-----------------+---------------------+---------------+-------------------+---------------+
+| Attendance_Base | Attendance_Restored | Schedule_Base | Schedule_Restored | Missing_Dates |
++-----------------+---------------------+---------------+-------------------+---------------+
+|               3 |                   3 |             2 |                 2 |             0 |
++-----------------+---------------------+---------------+-------------------+---------------+
+
+
+Foreign key inventory
+mysql> SELECT TABLE_NAME,COLUMN_NAME,REFERENCED_TABLE_NAME
+FROM information_schema.KEY_COLUMN_USAGE
+WHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+ORDER BY TABLE_NAME,COLUMN_NAME;
++---------------------+---------------+-----------------------+
+| TABLE_NAME          | COLUMN_NAME   | REFERENCED_TABLE_NAME |
++---------------------+---------------+-----------------------+
+| Assignment          | Course_ID     | Course                |
+| Assignment          | Faculty_ID    | Faculty               |
+| Attendance          | Schedule_ID   | Class_Schedule        |
+| Attendance          | Student_ID    | Student               |
+| Class_Schedule      | Class_Date    | Calendar_Date         |
+| Class_Schedule      | Classroom_ID  | Classroom             |
+| Class_Schedule      | Course_ID     | Course                |
+| Course              | Department_ID | Department            |
+| Enrollment          | Course_ID     | Course                |
+| Enrollment          | Student_ID    | Student               |
+| Examination         | Course_ID     | Course                |
+| Faculty             | Department_ID | Department            |
+| Learning_Resource   | Course_ID     | Course                |
+| Learning_Resource   | Faculty_ID    | Faculty               |
+| Result              | Exam_ID       | Examination           |
+| Result              | Student_ID    | Student               |
+| Student             | Department_ID | Department            |
+| Submission          | Assignment_ID | Assignment            |
+| Submission          | Student_ID    | Student               |
+| Teaching_Assignment | Course_ID     | Course                |
+| Teaching_Assignment | Faculty_ID    | Faculty               |
++---------------------+---------------+-----------------------+
+
+
+No FD counterexamples for attendance date
+mysql> SELECT Schedule_ID FROM Attendance_Phase2
+GROUP BY Schedule_ID HAVING COUNT(DISTINCT Attendance_Date)>1;
+(Empty set: no violating rows.)
+
+No over-maximum marks in sample
+mysql> SELECT 'Submission' AS Violation, s.Submission_ID AS ID
+FROM Submission s JOIN Assignment a USING(Assignment_ID)
+WHERE s.Obtained_Marks>a.Maximum_Marks
+UNION ALL
+SELECT 'Result', r.Result_ID FROM Result r
+JOIN Examination e USING(Exam_ID) WHERE r.Marks_Obtained>e.Maximum_Marks;
+(Empty set: no violating rows.)
+
+Primary key rejects duplicate
+mysql> INSERT INTO Department VALUES (1,'Duplicate','DUP','Block X','dup@example.edu');
+ERROR 1062 (23000) at line 2: Duplicate entry '1' for key 'department.PRIMARY'
+
+
+Foreign key rejects missing parent
+mysql> INSERT INTO Enrollment VALUES (99,999,1,'2026-08-01',3,'2026-2027','Active');
+ERROR 1452 (23000) at line 2: Cannot add or update a child row: a foreign key constraint fails (`smart_classroom_phase3_2510992793`.`enrollment`, CONSTRAINT `enrollment_ibfk_1` FOREIGN KEY (`Student_ID`) REFERENCES `student` (`Student_ID`))
+
+
+Alternate key rejects duplicate enrollment
+mysql> INSERT INTO Enrollment VALUES (99,1,1,'2026-08-01',3,'2026-2027','Active');
+ERROR 1062 (23000) at line 2: Duplicate entry '1-1-3-2026-2027' for key 'enrollment.Student_ID'
+
+
+CHECK rejects nonpositive marks
+mysql> INSERT INTO Assignment VALUES (99,1,1,'Invalid','Test','2026-11-20','2026-11-30 23:59:00',0,'Draft');
+ERROR 3819 (HY000) at line 2: Check constraint 'assignment_chk_1' is violated.
+
+
+Calendar rejects wrong weekday
+mysql> INSERT INTO Calendar_Date VALUES ('2026-11-25','Monday');
+ERROR 3819 (HY000) at line 2: Check constraint 'ck_calendar_day' is violated.
+
+
+Failed inserts left base counts unchanged
+mysql> SELECT (SELECT COUNT(*) FROM Department) AS Departments, (SELECT COUNT(*) FROM Enrollment) AS Enrollments, (SELECT COUNT(*) FROM Assignment) AS Assignments, (SELECT COUNT(*) FROM Calendar_Date) AS Dates;
++-------------+-------------+-------------+-------+
+| Departments | Enrollments | Assignments | Dates |
++-------------+-------------+-------------+-------+
+|           2 |           3 |           2 |     2 |
++-------------+-------------+-------------+-------+

@@ -19,17 +19,21 @@ function safeProfile(user) {
     avatarInitials: String(user.avatarInitials || generateFirstLastInitials(user.username)).slice(0, 3),
     avatarColor: /^#[0-9a-f]{6}$/i.test(user.avatarColor || '') ? user.avatarColor : '#00d4ff',
     avatarEmoji: '',
+    canAuthorAssessments: user.canAuthorAssessments === true,
     createdAt: Number(user.createdAt) || Date.now(),
   };
 }
 
-function hashPassword(pwd) {
-  let hash = 0;
-  for (let i = 0; i < pwd.length; i++) {
-    hash = ((hash << 5) - hash) + pwd.charCodeAt(i);
-    hash |= 0;
-  }
-  return `pwd_${Math.abs(hash).toString(16)}_${pwd.length}`;
+let verifiedUserId = null;
+let authRevision = 0;
+
+function beginAuthChange() {
+  verifiedUserId = null;
+  return ++authRevision;
+}
+
+export function getVerifiedUserId() {
+  return verifiedUserId;
 }
 
 function cacheProfile(user) {
@@ -50,18 +54,15 @@ function clearCachedProfile() {
 }
 
 export function getAllUsers() {
+  let users = {};
   try {
-    const raw = localStorage.getItem(USERS_DB_KEY);
-    const users = raw ? JSON.parse(raw) : {};
-    const active = getActiveUser();
-    if (active && !users[active.id]) {
-      users[active.id] = active;
-    }
-    return users;
-  } catch {
-    const active = getActiveUser();
-    return active ? { [active.id]: active } : {};
-  }
+    const stored = JSON.parse(localStorage.getItem(USERS_DB_KEY) || '{}');
+    const profiles = Object.values(stored || {}).map(safeProfile).filter(Boolean);
+    users = Object.fromEntries(profiles.map((profile) => [profile.id, profile]));
+  } catch {}
+  const active = getActiveUser();
+  if (active) users[active.id] = active;
+  return users;
 }
 
 export function getActiveUser() {
@@ -74,162 +75,86 @@ export function getActiveUser() {
   }
 }
 
-/**
- * Local offline login / registration fallback
- */
-function localLoginOrRegister(username, password) {
-  const cleanUsername = String(username || '').trim();
-  const cleanPassword = String(password || '').trim();
-
-  if (!cleanUsername) {
-    return { success: false, error: 'Please enter a username.' };
-  }
-  if (!cleanPassword || cleanPassword.length < 3) {
-    return { success: false, error: 'Password must be at least 3 characters.' };
-  }
-
-  const users = getAllUsers();
-  const userId = `user_${cleanUsername.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
-  const pwdHash = hashPassword(cleanPassword);
-
-  let user = users[userId];
-
-  if (user) {
-    // If account exists locally, verify password
-    if (user.passwordHash && user.passwordHash !== pwdHash) {
-      return { success: false, error: 'Incorrect password for this account.' };
-    }
-  } else {
-    // Register new local account
-    const colors = ['#00d4ff', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#6366f1'];
-    user = {
-      id: userId,
-      username: cleanUsername,
-      passwordHash: pwdHash,
-      avatarInitials: generateFirstLastInitials(cleanUsername),
-      avatarColor: colors[cleanUsername.length % colors.length] || '#00d4ff',
-      avatarEmoji: '',
-      createdAt: Date.now(),
-    };
-    users[userId] = user;
-    try {
-      localStorage.setItem(USERS_DB_KEY, JSON.stringify(users));
-    } catch {}
-  }
-
-  const cached = cacheProfile(user);
-  return { success: true, user: cached, isNew: !users[userId] };
-}
-
-/**
- * Login or Register:
- * Tries server first (cloud / self-hosted backend).
- * If server is unavailable, returns 503 (no database), or network is offline,
- * seamlessly falls back to local in-browser account creation!
- */
-export async function loginOrRegister(username, password, rememberMe = true) {
-  const cleanUsername = String(username || '').trim();
-  const cleanPassword = String(password || '').trim();
-
-  if (!cleanUsername) {
-    return { success: false, error: 'Please choose a username.' };
-  }
-  if (!cleanPassword || cleanPassword.length < 3) {
-    return { success: false, error: 'Password must be at least 3 characters.' };
-  }
-
-  try {
-    const response = await apiFetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: cleanUsername, password: cleanPassword, rememberMe }),
-      signal: AbortSignal.timeout(5_000),
-    });
-
-    const payload = await response.json().catch(() => ({}));
-
-    if (response.ok && payload.user) {
-      const user = cacheProfile(payload.user);
-      try {
-        const users = getAllUsers();
-        users[user.id] = user;
-        localStorage.setItem(USERS_DB_KEY, JSON.stringify(users));
-      } catch {}
-      return { success: true, user, isNew: Boolean(payload.isNew) };
-    }
-
-    // Specific client errors like invalid credentials or rate limiting
-    if (response.status === 401 || response.status === 409 || response.status === 429) {
-      return { success: false, error: payload.error || 'Authentication failed.' };
-    }
-
-    // Server returned 503 (database not configured on backend) or 404/500:
-    // Gracefully fall back to local account storage
-    return localLoginOrRegister(cleanUsername, cleanPassword);
-  } catch {
-    // Network offline or server unreachable:
-    // Gracefully fall back to local account storage
-    return localLoginOrRegister(cleanUsername, cleanPassword);
-  }
-}
-
+// The profile cache names workspaces on this device. Only /me can confirm the
+// HttpOnly session cookie, including when the browser blocks cross-site cookies.
 export async function restoreAuthSession() {
-  const active = getActiveUser();
-
+  const revision = beginAuthChange();
   try {
-    const response = await apiFetch('/api/auth/me', { signal: AbortSignal.timeout(4_000) });
+    const response = await apiFetch('/api/auth/me', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+    const payload = await response.json();
+    if (revision !== authRevision) return { authenticated: false, unavailable: true };
     if (response.status === 401) {
-      if (!active) {
-        return { authenticated: false, unavailable: false };
-      }
+      clearCachedProfile();
+      return { authenticated: false, unavailable: false };
     }
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok && payload.user) {
-      return { authenticated: true, user: cacheProfile(payload.user), unavailable: false };
+    if (response.ok && payload.success && safeProfile(payload.user)) {
+      const user = cacheProfile(payload.user);
+      verifiedUserId = user.id;
+      return { authenticated: true, user, unavailable: false };
     }
   } catch {}
+  return { authenticated: false, unavailable: true };
+}
 
-  if (active) {
-    return { authenticated: true, user: active, unavailable: false };
+export async function authenticateAccount(mode, username, password, rememberMe = true) {
+  const isNew = mode === 'signup';
+  if (!isNew && mode !== 'signin') return { success: false, error: 'Choose Sign In or Register.' };
+  const cleanUsername = username.trim();
+  if (!/^[\p{L}\p{N}_.-]{3,32}$/u.test(cleanUsername)) {
+    return { success: false, error: 'Username must be 3–32 letters, numbers, dots, dashes, or underscores.' };
+  }
+  if (typeof password !== 'string' || password.length < 10 || password.length > 256) {
+    return { success: false, error: 'Password must be 10–256 characters.' };
   }
 
-  return { authenticated: false, unavailable: false };
+  const revision = beginAuthChange();
+  try {
+    const response = await apiFetch(isNew ? '/api/auth/register' : '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: cleanUsername, password, rememberMe }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.success || !safeProfile(payload.user)) {
+      return { success: false, error: payload.error || 'Account service is unavailable. Your local files are still available.' };
+    }
+    if (revision !== authRevision) return { success: false, error: 'The session changed. Please sign in again.' };
+    const session = await restoreAuthSession();
+    if (session.user?.id !== payload.user.id) {
+      const action = isNew ? 'Account created.' : 'Sign-in could not finish.';
+      return { success: false, error: action + ' The browser could not confirm your session. Please sign in again.' };
+    }
+    try {
+      localStorage.setItem(USERS_DB_KEY, JSON.stringify(getAllUsers()));
+    } catch {}
+    return { success: true, user: session.user, isNew };
+  } catch {
+    return { success: false, error: 'Could not reach the account server. Your local files are still available.' };
+  }
 }
 
 export async function updateUserProfile(userId, updates = {}) {
-  const active = getActiveUser();
-  if (!active || active.id !== userId) return null;
-
+  if (!verifiedUserId || userId !== verifiedUserId) return null;
+  const revision = authRevision;
   try {
     const response = await apiFetch('/api/auth/me', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updates),
-      signal: AbortSignal.timeout(5_000),
+      body: JSON.stringify({ avatarInitials: updates.avatarInitials, avatarColor: updates.avatarColor, expectedUserId: userId }),
+      signal: AbortSignal.timeout(15_000),
     });
-    const payload = await response.json().catch(() => ({}));
-    if (response.ok && payload.user) {
-      return cacheProfile(payload.user);
-    }
+    const payload = await response.json();
+    if (revision === authRevision && response.ok && payload.user?.id === userId) return cacheProfile(payload.user);
   } catch {}
-
-  const updatedUser = {
-    ...active,
-    ...updates,
-  };
-  const users = getAllUsers();
-  users[userId] = updatedUser;
-  try {
-    localStorage.setItem(USERS_DB_KEY, JSON.stringify(users));
-  } catch {}
-  return cacheProfile(updatedUser);
+  return null;
 }
 
 export async function logoutUser() {
-  try {
-    await apiFetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(4_000) });
-  } catch {}
-  clearCachedProfile();
+  const revision = beginAuthChange();
+  const response = await apiFetch('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(15_000) });
+  if (!response.ok || !(await response.json()).success) throw new Error('Could not sign out. Please try again.');
+  if (revision === authRevision) clearCachedProfile();
 }
 
 export function getUserWorkspaceKey(userId) {

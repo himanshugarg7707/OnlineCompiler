@@ -2,11 +2,10 @@ import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import {
-  loginOrRegister,
+  authenticateAccount,
   generateFirstLastInitials,
   getAllUsers,
   updateUserProfile,
-  logoutUser,
 } from '../services/authService';
 import {
   X,
@@ -19,11 +18,10 @@ import {
   Users,
   LogOut,
   Palette,
-  Shield,
 } from 'lucide-react';
 import './AuthModal.css';
 
-export default function AuthModal({ isOpen, onClose }) {
+export default function AuthModal({ isOpen, onClose, stayOnPage = false }) {
   const { state, dispatch, handleSwitchUser, handleLogoutUser, showToast } = useApp();
   const { activeUser } = state;
 
@@ -35,6 +33,7 @@ export default function AuthModal({ isOpen, onClose }) {
     existingUsers.length > 0 ? 'switch' : 'login'
   );
   const [username, setUsername] = useState('');
+  const [mode, setMode] = useState('signin');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -52,6 +51,8 @@ export default function AuthModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (isOpen) {
+      setPassword('');
+      setError('');
       if (activeUser || existingUsers.length > 0) {
         setActiveTab('switch');
       } else {
@@ -69,12 +70,8 @@ export default function AuthModal({ isOpen, onClose }) {
   const handleSubmitLogin = async (e) => {
     e.preventDefault();
     setError('');
-    if (password.length < 6) {
-      setError('Use a password with at least 6 characters.');
-      return;
-    }
     setIsSubmitting(true);
-    const res = await loginOrRegister(username, password);
+    const res = await authenticateAccount(mode, username, password);
     setIsSubmitting(false);
     if (!res.success) {
       setError(res.error);
@@ -82,18 +79,21 @@ export default function AuthModal({ isOpen, onClose }) {
     }
 
     await handleSwitchUser(res.user);
+    dispatch({ type: 'SET_WELCOME_MODAL', payload: false });
     showToast(`Welcome back, ${res.user.username}! Happy coding 🚀`);
     onClose();
     setUsername('');
     setPassword('');
-    dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' });
+    if (!stayOnPage) dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' });
   };
 
-  const handleQuickSwitch = async (targetUser) => {
+  const handleQuickSwitch = (targetUser) => {
     if (activeUser?.id === targetUser.id) return;
-    await handleSwitchUser(targetUser);
-    showToast(`Switched profile to ${targetUser.username} (${targetUser.avatarInitials}) 👤`);
-    onClose();
+    setUsername(targetUser.username);
+    setPassword('');
+    setError('');
+    setMode('signin');
+    setActiveTab('login');
   };
 
   const handleSaveLogo = async () => {
@@ -103,15 +103,15 @@ export default function AuthModal({ isOpen, onClose }) {
       avatarColor: editColor,
     });
     if (updated) {
-      handleSwitchUser(updated);
+      dispatch({ type: 'SET_ACTIVE_USER', payload: updated });
       showToast('Avatar logo updated! ✨');
+    } else {
+      showToast('Could not save the avatar. Check your initials and connection.');
     }
   };
 
-  const handleLogout = () => {
-    handleLogoutUser();
-    showToast('Signed out to Guest mode 🚪');
-    onClose();
+  const handleLogout = async () => {
+    if (await handleLogoutUser()) onClose();
   };
 
   if (!isOpen) return null;
@@ -216,7 +216,7 @@ export default function AuthModal({ isOpen, onClose }) {
                     <button
                       type="button"
                       className="btn-create-first"
-                      onClick={() => setActiveTab('login')}
+                      onClick={() => { setMode('signup'); setActiveTab('login'); }}
                     >
                       <UserPlus size={14} />
                       <span>Create Your First Profile</span>
@@ -241,7 +241,7 @@ export default function AuthModal({ isOpen, onClose }) {
                           <div className="profile-card-info">
                             <strong>{u.username}</strong>
                             <span className="profile-status-text">
-                              {isCurrent ? 'Active Workspace' : 'Click to Load Workspace'}
+                              {isCurrent ? 'Active Workspace' : 'Sign in to switch'}
                             </span>
                           </div>
                           {isCurrent && <Check size={14} className="profile-check" />}
@@ -270,6 +270,12 @@ export default function AuthModal({ isOpen, onClose }) {
                 </div>
               </div>
 
+              <div className="auth-tab-bar">
+                <button type="button" className={`auth-tab-btn ${mode === 'signin' ? 'active' : ''}`}
+                  onClick={() => { setMode('signin'); setError(''); }}>Sign In</button>
+                <button type="button" className={`auth-tab-btn ${mode === 'signup' ? 'active' : ''}`}
+                  onClick={() => { setMode('signup'); setError(''); }}>Register</button>
+              </div>
               <form onSubmit={handleSubmitLogin} className="auth-form">
                 <div className="auth-input-group">
                   <label className="auth-label">Username</label>
@@ -277,7 +283,8 @@ export default function AuthModal({ isOpen, onClose }) {
                     <User size={15} className="auth-icon" />
                     <input
                       type="text"
-                      placeholder="e.g. Himanshu, Alex, Sarah"
+                      autoComplete="username"
+                      placeholder="Username"
                       value={username}
                       onChange={(e) => {
                         setUsername(e.target.value);
@@ -295,6 +302,7 @@ export default function AuthModal({ isOpen, onClose }) {
                     <Lock size={15} className="auth-icon" />
                     <input
                       type="password"
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       placeholder="Enter account password (min 10 characters)"
                       value={password}
                       onChange={(e) => {
@@ -310,7 +318,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
                 <button type="submit" className="btn-auth-submit" disabled={isSubmitting}>
                   <LogIn size={15} />
-                  <span>{isSubmitting ? 'Connecting…' : 'Login / Create Account'}</span>
+                  <span>{isSubmitting ? 'Connecting…' : mode === 'signup' ? 'Create Account' : 'Sign In'}</span>
                 </button>
               </form>
             </div>

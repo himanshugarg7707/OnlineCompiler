@@ -1,4 +1,8 @@
 import { Pool } from 'pg';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
+
+dotenv.config({ path: fileURLToPath(new URL('../.env.local', import.meta.url)), quiet: true });
 
 const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 

@@ -7,8 +7,45 @@ import {
   getDatabaseSchema,
   getTableData,
 } from '../dbManager.js';
+import { checkLocalMySql, executeLocalMySqlScript, getLocalMySqlSchema } from '../mysqlService.js';
 
 const router = Router();
+
+// This API is mounted behind localMachineOnly in server/index.js. Database
+// credentials are read only by the local Node process and never returned.
+router.get('/mysql/health', async (_req, res) => {
+  try {
+    res.json({ success: true, ...await checkLocalMySql() });
+  } catch (error) {
+    const status = error.code === 'MYSQL_NOT_CONFIGURED' ? 503 : 502;
+    res.status(status).json({ success: false, connected: false, error: error.message });
+  }
+});
+
+router.get('/mysql/schema', async (_req, res) => {
+  try {
+    res.json({ schema: await getLocalMySqlSchema() });
+  } catch (error) {
+    const status = error.code === 'MYSQL_NOT_CONFIGURED' ? 503 : 502;
+    res.status(status).json({ error: error.message });
+  }
+});
+
+router.post('/mysql/query', async (req, res) => {
+  const { query = '' } = req.body || {};
+  if (typeof query !== 'string' || !query.trim()) {
+    return res.status(400).json({ success: false, error: 'Enter a SQL script to run.' });
+  }
+  if (query.length > 500_000) {
+    return res.status(413).json({ success: false, error: 'SQL script exceeds the 500 KB limit.' });
+  }
+  try {
+    return res.json(await executeLocalMySqlScript(query));
+  } catch (error) {
+    const status = error.status || (error.code === 'MYSQL_NOT_CONFIGURED' ? 503 : 502);
+    return res.status(status).json({ success: false, error: error.message || 'Local MySQL query failed.' });
+  }
+});
 
 // GET /api/db/list - List all databases
 router.get('/list', async (req, res) => {

@@ -1,10 +1,11 @@
+import { workspaceKey } from './workspaceScope';
 // Source Control & Git Engine Service for Full Code IDE
 // Provides comprehensive Git features: Branches, Commits, Push, Pull, Sync, Diff, and Merge.
 import { recordSnapshot } from './historyService';
 
-const STORAGE_REPO_KEY = 'fullcode_git_repository_v2';
-const STORAGE_BASELINE_KEY = 'fullcode_git_baseline_v1';
-const STORAGE_STAGED_KEY = 'fullcode_git_staged_v1';
+const STORAGE_REPO_KEY = workspaceKey('fullcode_git_repository_v2');
+const STORAGE_BASELINE_KEY = workspaceKey('fullcode_git_baseline_v1');
+const STORAGE_STAGED_KEY = workspaceKey('fullcode_git_staged_v1');
 
 /**
  * Initialize or retrieve repository state from localStorage

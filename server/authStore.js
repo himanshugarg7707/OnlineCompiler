@@ -15,6 +15,7 @@ function publicUser(row) {
     avatarInitials: row.avatar_initials,
     avatarColor: row.avatar_color,
     avatarEmoji: '',
+    canAuthorAssessments: row.can_author_assessments === true,
     createdAt: new Date(row.created_at).getTime(),
   };
 }
@@ -38,7 +39,7 @@ async function verifyPassword(password, encoded) {
 }
 
 function validateCredentials(username, password) {
-  const cleanUsername = String(username || '').trim();
+  const cleanUsername = typeof username === 'string' ? username.trim() : '';
   if (!USERNAME_RE.test(cleanUsername)) {
     throw Object.assign(new Error('Username must be 3–32 letters, numbers, dots, dashes, or underscores.'), { status: 400 });
   }
@@ -48,56 +49,68 @@ function validateCredentials(username, password) {
   return cleanUsername;
 }
 
-async function issueSession(userId, rememberMe) {
+async function issueSession(client, userId, rememberMe) {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + (rememberMe ? SESSION_DAYS * 86400_000 : SESSION_HOURS * 3600_000));
-  await pool.query('DELETE FROM auth_sessions WHERE expires_at <= NOW()');
-  await pool.query(
+  await client.query('DELETE FROM auth_sessions WHERE expires_at <= NOW()');
+  await client.query(
     'INSERT INTO auth_sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)',
     [userId, hashSession(token), expiresAt]
   );
   return { token, expiresAt };
 }
 
-export async function registerOrLogin({ username, password, rememberMe = true }) {
-  if (!pool) throw Object.assign(new Error('Account service is unavailable until DATABASE_URL is configured on the backend.'), { status: 503 });
-  await runMigrations();
+function accountCredentials({ username, password, rememberMe = true }) {
   const cleanUsername = validateCredentials(username, password);
-  const normalized = cleanUsername.toLocaleLowerCase('en-US');
-  let result = await pool.query('SELECT * FROM users WHERE username_normalized = $1', [normalized]);
-  let row = result.rows[0];
-
-  if (row) {
-    if (!(await verifyPassword(password, row.password_hash))) {
-      throw Object.assign(new Error('Incorrect password for this account.'), { status: 401 });
-    }
-  } else {
-    const passwordHash = await hashPassword(password);
-    const initials = cleanUsername.length === 1
-      ? cleanUsername.toUpperCase()
-      : `${cleanUsername[0]}${cleanUsername.at(-1)}`.toUpperCase();
-    const colors = ['#00d4ff', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#6366f1'];
-    try {
-      result = await pool.query(
-        `INSERT INTO users (id, username, username_normalized, password_hash, avatar_initials, avatar_color)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-        [randomUUID(), cleanUsername, normalized, passwordHash, initials, colors[cleanUsername.length % colors.length]]
-      );
-      row = result.rows[0];
-    } catch (error) {
-      if (error.code === '23505') {
-        throw Object.assign(new Error('That username is already registered. Please sign in instead.'), { status: 409 });
-      }
-      throw error;
-    }
+  if (typeof rememberMe !== 'boolean') {
+    throw Object.assign(new Error('Remember this device must be true or false.'), { status: 400 });
   }
+  return { cleanUsername, normalized: cleanUsername.toLocaleLowerCase('en-US'), password, rememberMe };
+}
 
-  const session = await issueSession(row.id, Boolean(rememberMe));
-  return { user: publicUser(row), ...session, isNew: result.command === 'INSERT' };
+// Perform the same expensive comparison for unknown usernames as for existing ones.
+const dummyPasswordHash = `scrypt$${randomBytes(16).toString('hex')}$${randomBytes(64).toString('hex')}`;
+
+export async function loginAccount(input) {
+  const { normalized, password, rememberMe } = accountCredentials(input);
+  await runMigrations();
+  const { rows: [row] } = await pool.query('SELECT * FROM users WHERE username_normalized = $1', [normalized]);
+  const matches = await verifyPassword(password, row?.password_hash || dummyPasswordHash);
+  if (!row || !matches) {
+    throw Object.assign(new Error('Incorrect username or password.'), { status: 401 });
+  }
+  return { user: publicUser(row), ...await issueSession(pool, row.id, rememberMe), rememberMe };
+}
+
+export async function registerAccount(input) {
+  const { cleanUsername, normalized, password, rememberMe } = accountCredentials(input);
+  await runMigrations();
+  const hash = await hashPassword(password);
+  const letters = Array.from(cleanUsername);
+  const initials = (letters[0] + letters.at(-1)).toUpperCase();
+  const colors = ['#00d4ff', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6', '#6366f1'];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [row] } = await client.query(
+      `INSERT INTO users (id, username, username_normalized, password_hash, avatar_initials, avatar_color)
+       VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (username_normalized) DO NOTHING RETURNING *`,
+      [randomUUID(), cleanUsername, normalized, hash, initials, colors[letters.length % colors.length]]
+    );
+    if (!row) throw Object.assign(new Error('That username is already registered. Please sign in instead.'), { status: 409 });
+    const session = await issueSession(client, row.id, rememberMe);
+    await client.query('COMMIT');
+    return { user: publicUser(row), ...session, rememberMe };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function findSessionUser(token) {
-  if (!pool || !token) return null;
+  if (!token) return null;
   await runMigrations();
   const result = await pool.query(
     `SELECT u.* FROM auth_sessions s JOIN users u ON u.id = s.user_id
@@ -108,7 +121,8 @@ export async function findSessionUser(token) {
 }
 
 export async function revokeSession(token) {
-  if (!pool || !token) return;
+  if (!token) return;
+  await runMigrations();
   await pool.query('DELETE FROM auth_sessions WHERE token_hash = $1', [hashSession(token)]);
 }
 
@@ -139,12 +153,13 @@ export function sessionCookieOptions(token, maxAge) {
     `Path=/api`,
     `SameSite=${production ? 'None' : 'Lax'}`,
     ...(production ? ['Secure'] : []),
-    ...(maxAge ? [`Max-Age=${Math.max(0, Math.floor(maxAge / 1000))}`] : []),
+    ...(maxAge != null ? [`Max-Age=${Math.max(0, Math.floor(maxAge / 1000))}`] : []),
   ].join('; ');
 }
 
 export function parseSessionCookie(req) {
   const cookie = String(req.headers.cookie || '').split(';').map((part) => part.trim())
     .find((part) => part.startsWith('fullcode_session='));
-  return cookie ? decodeURIComponent(cookie.slice('fullcode_session='.length)) : '';
+  const token = cookie?.slice('fullcode_session='.length) || '';
+  return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : '';
 }

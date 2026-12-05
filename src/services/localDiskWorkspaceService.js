@@ -8,6 +8,7 @@
  * 3. Every keystroke and file modification is live auto-saved directly to the local computer's filesystem.
  */
 
+import { getWorkspaceOwnerId } from './workspaceScope';
 import { isLocalEnvironment } from './judge0Service';
 
 const ACTIVE_LOCAL_FOLDER_KEY = 'fullcode_active_local_folder_v1';
@@ -23,7 +24,7 @@ try {
  * Check if the active session is running on local machine and should use local disk storage
  */
 export function isLocalDiskStorageActive() {
-  return isLocalEnvironment();
+  return isLocalEnvironment() && !getWorkspaceOwnerId();
 }
 
 /**

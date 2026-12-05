@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, json } from 'express';
 import {
   getWorkspaceSnapshot,
   listWorkspaceSnapshots,
@@ -8,7 +8,15 @@ import { requireAuth } from './authRoutes.js';
 
 const router = Router();
 
-router.get('/', requireAuth, async (req, res) => {
+router.use(requireAuth, (req, res, next) => {
+  if (req.query.expectedOwner !== undefined && req.query.expectedOwner !== req.authUser.id) {
+    return res.status(409).json({ success: false, error: 'Your account changed in another tab. Reload before syncing.' });
+  }
+  res.setHeader('Cache-Control', 'private, no-store');
+  return next();
+});
+
+router.get('/', async (req, res) => {
   try {
     res.json({ success: true, workspaces: await listWorkspaceSnapshots(req.authUser.id) });
   } catch (error) {
@@ -17,7 +25,7 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/:workspaceId', requireAuth, async (req, res) => {
+router.get('/:workspaceId', async (req, res) => {
   const workspaceId = String(req.params.workspaceId || '');
   if (!workspaceId || workspaceId.length > 160) {
     return res.status(400).json({ success: false, error: 'Invalid workspace ID.' });
@@ -32,7 +40,7 @@ router.get('/:workspaceId', requireAuth, async (req, res) => {
   }
 });
 
-router.put('/:workspaceId', requireAuth, async (req, res) => {
+router.put('/:workspaceId', json({ limit: process.env.API_BODY_LIMIT || '50mb' }), async (req, res) => {
   const workspaceId = String(req.params.workspaceId || '');
   if (!workspaceId || workspaceId.length > 160) {
     return res.status(400).json({ success: false, error: 'Invalid workspace ID.' });

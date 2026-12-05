@@ -1,3 +1,4 @@
+import { workspaceKey } from './workspaceScope';
 const DB_NAME = 'fullcode_workspace_data_v1';
 const STORE_NAME = 'workspaces';
 const INLINE_STORAGE_LIMIT = 1024 * 1024;
@@ -21,7 +22,7 @@ function openWorkspaceDb() {
 export function saveLocalWorkspaceSnapshot(workspaceId, snapshot) {
   return openWorkspaceDb().then((db) => new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put({ ...snapshot, id: String(workspaceId || 'ws_default'), savedAt: Date.now() });
+    transaction.objectStore(STORE_NAME).put({ ...snapshot, id: workspaceKey(String(workspaceId || 'ws_default')), savedAt: Date.now() });
     transaction.oncomplete = () => { db.close(); resolve(true); };
     transaction.onerror = () => { db.close(); reject(transaction.error || new Error('Could not save local workspace.')); };
     transaction.onabort = () => { db.close(); reject(transaction.error || new Error('Workspace save was interrupted.')); };
@@ -31,7 +32,7 @@ export function saveLocalWorkspaceSnapshot(workspaceId, snapshot) {
 export function loadLocalWorkspaceSnapshot(workspaceId) {
   return openWorkspaceDb().then((db) => new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).get(String(workspaceId || 'ws_default'));
+    const request = transaction.objectStore(STORE_NAME).get(workspaceKey(String(workspaceId || 'ws_default')));
     request.onsuccess = () => { db.close(); resolve(request.result || null); };
     request.onerror = () => { db.close(); reject(request.error || new Error('Could not load local workspace.')); };
   }));

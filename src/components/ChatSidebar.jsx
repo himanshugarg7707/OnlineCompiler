@@ -2,9 +2,10 @@ import { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { toPlainText } from '../services/aiService';
 import MarkdownWithCopy from './MarkdownWithCopy';
-import { Send, X, Sparkles, Bot, User, History, MessageSquarePlus } from 'lucide-react';
+import { Send, X, User, History, MessageSquarePlus } from 'lucide-react';
 import LuciaChatHistoryPanel from './LuciaChatHistoryPanel';
 import './ChatSidebar.css';
+import LuciaLogo from './LuciaLogo';
 
 const QUICK_ACTIONS = [
   { label: '📖 Explain code', message: 'Explain my code in detail' },
@@ -15,7 +16,7 @@ const QUICK_ACTIONS = [
 ];
 
 export default function ChatSidebar() {
-  const { state, dispatch, handleSendMessage } = useApp();
+  const { state, dispatch, handleSendMessage, showToast } = useApp();
   const { sidebarOpen, chatMessages, chatTyping, chatHistories, activeChatId } = state;
   const [inputValue, setInputValue] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -66,13 +67,13 @@ export default function ChatSidebar() {
   const handleSubmit = (e) => {
     e.preventDefault();
     const message = inputValue.trim();
-    if (!message) return;
+    if (!message || chatTyping) return;
     setInputValue('');
     handleSendMessage(message);
   };
 
   const handleQuickAction = (action) => {
-    handleSendMessage(action.message);
+    if (!chatTyping) handleSendMessage(action.message);
   };
 
   if (!sidebarOpen) return null;
@@ -106,11 +107,11 @@ export default function ChatSidebar() {
       {/* Sidebar Header */}
       <div className="sidebar-header">
         <div className="sidebar-title">
-          <span className="lucia-sidebar-mark" aria-hidden="true"><Sparkles size={15} /></span>
+          <LuciaLogo />
           <span>{state.config?.aiAssistantName || 'Lucia'}</span>
         </div>
         <div className="sidebar-header-actions">
-          <button className="btn-icon" onClick={() => dispatch({ type: 'NEW_LUCIA_CHAT' })} title="Start a new Lucia chat" aria-label="Start a new Lucia chat">
+          <button className="btn-icon" disabled={chatTyping} onClick={() => dispatch({ type: 'NEW_LUCIA_CHAT' })} title="Start a new Lucia chat" aria-label="Start a new Lucia chat">
             <MessageSquarePlus size={15} />
           </button>
           <button className={`btn-icon ${historyOpen ? 'active' : ''}`} onClick={() => setHistoryOpen((open) => !open)} title="Chat history" aria-label="Open Lucia chat history">
@@ -122,8 +123,9 @@ export default function ChatSidebar() {
         </div>
       </div>
 
+      <div className="lucia-context-strip"><span>{state.config?.aiProvider === 'gemini' ? 'Gemini' : 'Built-in assistant'}</span><span title="Active code included with messages">{state.files.find((file) => file.id === state.activeFileId)?.name || 'No active file'}</span></div>
       {/* Messages */}
-      <div className="chat-messages">
+      <div className="chat-messages" role="log" aria-label="Conversation" aria-live="polite">
         <LuciaChatHistoryPanel
           chats={chatHistories}
           activeChatId={activeChatId}
@@ -137,7 +139,7 @@ export default function ChatSidebar() {
         {chatMessages.length === 0 && (
           <div className="chat-welcome animate-slide-up">
             <div className="welcome-icon">
-              <Bot size={32} />
+              <LuciaLogo size={56} />
             </div>
             <h3>Hi! I&apos;m {state.config?.aiAssistantName || 'Lucia'} 👋</h3>
             <p>Ask me anything about your code, or try a quick action below:</p>
@@ -164,7 +166,7 @@ export default function ChatSidebar() {
               {msg.role === 'user' ? (
                 <User size={14} />
               ) : (
-                <Bot size={14} />
+                <LuciaLogo size={22} />
               )}
             </div>
             <div className="message-bubble">
@@ -173,6 +175,11 @@ export default function ChatSidebar() {
                   <MarkdownWithCopy>
                     {toPlainText(msg.content)}
                   </MarkdownWithCopy>
+                  <div className="lucia-message-actions">
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(toPlainText(msg.content)); showToast('Response copied'); } catch { showToast('Could not copy. Select the response to copy it manually.'); } }}>Copy response</button>
+                    {msg.editProposal && <button type="button" disabled={state.files.find((file) => file.id === msg.editProposal.fileId)?.content !== msg.editProposal.previousContent} onClick={() => { dispatch({ type: 'APPLY_AI_FILE_EDIT', payload: msg.editProposal }); showToast(`Applied changes to ${msg.editProposal.fileName}`); }}>Apply to {msg.editProposal.fileName}</button>}
+                    {index === chatMessages.length - 1 && <button type="button" disabled={chatTyping} onClick={() => handleSendMessage('Continue your previous answer from where it stopped, without repeating it.')}>Continue</button>}
+                  </div>
                 </div>
               ) : (
                 <p>{toPlainText(msg.content)}</p>
@@ -184,7 +191,7 @@ export default function ChatSidebar() {
         {chatTyping && (
           <div className="chat-message assistant animate-fade-in">
             <div className="message-avatar">
-              <Bot size={14} />
+              <LuciaLogo size={22} />
             </div>
             <div className="message-bubble typing-bubble">
               <div className="typing-indicator">
@@ -216,18 +223,21 @@ export default function ChatSidebar() {
 
       {/* Input */}
       <form className="chat-input-form" onSubmit={handleSubmit}>
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={3}
+          aria-label="Message assistant"
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); handleSubmit(event); } }}
           className="chat-input"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Ask about your code..."
+          placeholder="Ask anything… Enter to send, Shift+Enter for a new line"
           disabled={chatTyping}
         />
         <button
           type="submit"
           className="btn-send"
+          aria-label="Send message"
           disabled={!inputValue.trim() || chatTyping}
         >
           <Send size={16} />

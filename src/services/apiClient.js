@@ -1,4 +1,6 @@
-const configuredApiBase = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+// "/" explicitly enables the backend through the site's own /api proxy.
+const configuredValue = String(import.meta.env.VITE_API_BASE_URL || '').trim();
+const configuredApiBase = configuredValue.replace(/\/+$/, '');
 
 export const API_BASE_URL = configuredApiBase;
 
@@ -12,5 +14,5 @@ export function apiFetch(path, options) {
 }
 
 export function hasDedicatedApiBackend() {
-  return Boolean(configuredApiBase);
+  return Boolean(configuredValue);
 }

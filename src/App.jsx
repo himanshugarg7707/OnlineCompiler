@@ -1308,7 +1308,7 @@ function AppContent() {
 }
 
 function AppRouter() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
   if (state.currentPage === 'settings') {
     return <SettingsPage />;
   }
@@ -1316,7 +1316,10 @@ function AppRouter() {
     return <NotebookSetupPage />;
   }
   if (state.currentPage === 'exam' || state.currentPage === 'exam-test') {
-    return <ExamTestPage />;
+    return <>
+      <ExamTestPage />
+      <AuthModal stayOnPage isOpen={state.authModalOpen} onClose={() => dispatch({ type: 'SET_AUTH_MODAL', payload: false })} />
+    </>;
   }
   if (state.currentPage === 'templates') {
     return <TemplatesPage />;

@@ -1,8 +1,9 @@
+import { workspaceKey } from './workspaceScope';
 // ─── Academic & Subject Notebooks Management Service ───────────────────────
 import { saveNamedWorkspace, getSavedWorkspaces } from './workspaceService';
 import { createDefaultNotebookJson } from './languageDetector';
 
-export const NOTEBOOKS_STORAGE_KEY = 'fullcode_subject_notebooks_v1';
+export const NOTEBOOKS_STORAGE_KEY = workspaceKey('fullcode_subject_notebooks_v1');
 
 export const PRESET_SUBJECTS = [
   {

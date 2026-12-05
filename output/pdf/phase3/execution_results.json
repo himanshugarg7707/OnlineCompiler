@@ -1,0 +1,98 @@
+[
+  {
+    "title": "Server version",
+    "sql": "SELECT VERSION() AS MySQL_Version;",
+    "output": "+---------------+\n| MySQL_Version |\n+---------------+\n| 8.0.46        |\n+---------------+\n",
+    "passed": true
+  },
+  {
+    "title": "Table inventory",
+    "sql": "SHOW FULL TABLES;",
+    "output": "+---------------------------------------------+------------+\n| Tables_in_smart_classroom_phase3_2510992793 | Table_type |\n+---------------------------------------------+------------+\n| Assignment                                  | BASE TABLE |\n| Attendance                                  | BASE TABLE |\n| attendance_phase2                           | VIEW       |\n| Calendar_Date                               | BASE TABLE |\n| Class_Schedule                              | BASE TABLE |\n| Classroom                                   | BASE TABLE |\n| Course                                      | BASE TABLE |\n| Department                                  | BASE TABLE |\n| Enrollment                                  | BASE TABLE |\n| Examination                                 | BASE TABLE |\n| Faculty                                     | BASE TABLE |\n| Learning_Resource                           | BASE TABLE |\n| Result                                      | BASE TABLE |\n| schedule_phase2                             | VIEW       |\n| Student                                     | BASE TABLE |\n| Submission                                  | BASE TABLE |\n| Teaching_Assignment                         | BASE TABLE |\n+---------------------------------------------+------------+\n",
+    "passed": true
+  },
+  {
+    "title": "Sample records in every table",
+    "sql": "SELECT 'Department' AS Table_Name, COUNT(*) AS Row_Count FROM Department\nUNION ALL\nSELECT 'Student' AS Table_Name, COUNT(*) AS Row_Count FROM Student\nUNION ALL\nSELECT 'Faculty' AS Table_Name, COUNT(*) AS Row_Count FROM Faculty\nUNION ALL\nSELECT 'Course' AS Table_Name, COUNT(*) AS Row_Count FROM Course\nUNION ALL\nSELECT 'Enrollment' AS Table_Name, COUNT(*) AS Row_Count FROM Enrollment\nUNION ALL\nSELECT 'Teaching_Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Teaching_Assignment\nUNION ALL\nSELECT 'Classroom' AS Table_Name, COUNT(*) AS Row_Count FROM Classroom\nUNION ALL\nSELECT 'Class_Schedule' AS Table_Name, COUNT(*) AS Row_Count FROM Class_Schedule\nUNION ALL\nSELECT 'Attendance' AS Table_Name, COUNT(*) AS Row_Count FROM Attendance\nUNION ALL\nSELECT 'Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Assignment\nUNION ALL\nSELECT 'Submission' AS Table_Name, COUNT(*) AS Row_Count FROM Submission\nUNION ALL\nSELECT 'Examination' AS Table_Name, COUNT(*) AS Row_Count FROM Examination\nUNION ALL\nSELECT 'Result' AS Table_Name, COUNT(*) AS Row_Count FROM Result\nUNION ALL\nSELECT 'Learning_Resource' AS Table_Name, COUNT(*) AS Row_Count FROM Learning_Resource\nUNION ALL\nSELECT 'Calendar_Date' AS Table_Name, COUNT(*) AS Row_Count FROM Calendar_Date;",
+    "output": "+---------------------+-----------+\n| Table_Name          | Row_Count |\n+---------------------+-----------+\n| Department          |         2 |\n| Student             |         2 |\n| Faculty             |         2 |\n| Course              |         2 |\n| Enrollment          |         3 |\n| Teaching_Assignment |         2 |\n| Classroom           |         2 |\n| Class_Schedule      |         2 |\n| Attendance          |         3 |\n| Assignment          |         2 |\n| Submission          |         2 |\n| Examination         |         2 |\n| Result              |         2 |\n| Learning_Resource   |         2 |\n| Calendar_Date       |         2 |\n+---------------------+-----------+\n",
+    "passed": true
+  },
+  {
+    "title": "Enrollment JOIN",
+    "sql": "SELECT s.Student_ID, s.First_Name, c.Course_Code, e.Academic_Year\nFROM Enrollment e JOIN Student s USING(Student_ID)\nJOIN Course c USING(Course_ID) ORDER BY e.Enrollment_ID;",
+    "output": "+------------+------------+-------------+---------------+\n| Student_ID | First_Name | Course_Code | Academic_Year |\n+------------+------------+-------------+---------------+\n|          1 | Alankrit   | 24CSE0209   | 2026-2027     |\n|          2 | Riya       | 24CSE0209   | 2026-2027     |\n|          1 | Alankrit   | 24MAT0201   | 2026-2027     |\n+------------+------------+-------------+---------------+\n",
+    "passed": true
+  },
+  {
+    "title": "Attendance JOIN and restored date",
+    "sql": "SELECT a.Attendance_ID, s.First_Name, c.Course_Code,\n a.Attendance_Date, d.Day, a.Attendance_Status\nFROM Attendance_Phase2 a JOIN Student s USING(Student_ID)\nJOIN Class_Schedule cs USING(Schedule_ID)\nJOIN Calendar_Date d ON d.Class_Date=cs.Class_Date\nJOIN Course c ON c.Course_ID=cs.Course_ID ORDER BY a.Attendance_ID;",
+    "output": "+---------------+------------+-------------+-----------------+---------+-------------------+\n| Attendance_ID | First_Name | Course_Code | Attendance_Date | Day     | Attendance_Status |\n+---------------+------------+-------------+-----------------+---------+-------------------+\n|             1 | Alankrit   | 24CSE0209   | 2026-11-23      | Monday  | Present           |\n|             2 | Riya       | 24CSE0209   | 2026-11-23      | Monday  | Late              |\n|             3 | Alankrit   | 24MAT0201   | 2026-11-24      | Tuesday | Present           |\n+---------------+------------+-------------+-----------------+---------+-------------------+\n",
+    "passed": true
+  },
+  {
+    "title": "Result JOIN",
+    "sql": "SELECT s.First_Name, c.Course_Code, ex.Exam_Name,\n r.Marks_Obtained, ex.Maximum_Marks, r.Grade\nFROM Result r JOIN Student s USING(Student_ID)\nJOIN Examination ex USING(Exam_ID)\nJOIN Course c USING(Course_ID) ORDER BY r.Result_ID;",
+    "output": "+------------+-------------+-----------+----------------+---------------+-------+\n| First_Name | Course_Code | Exam_Name | Marks_Obtained | Maximum_Marks | Grade |\n+------------+-------------+-----------+----------------+---------------+-------+\n| Alankrit   | 24CSE0209   | Mid Term  |          43.00 |         50.00 | A     |\n| Alankrit   | 24MAT0201   | Mid Term  |          45.00 |         50.00 | A     |\n+------------+-------------+-----------+----------------+---------------+-------+\n",
+    "passed": true
+  },
+  {
+    "title": "Lossless date reconstruction",
+    "sql": "SELECT\n (SELECT COUNT(*) FROM Attendance) AS Attendance_Base,\n (SELECT COUNT(*) FROM Attendance_Phase2) AS Attendance_Restored,\n (SELECT COUNT(*) FROM Class_Schedule) AS Schedule_Base,\n (SELECT COUNT(*) FROM Schedule_Phase2) AS Schedule_Restored,\n (SELECT COUNT(*) FROM Class_Schedule s LEFT JOIN Calendar_Date d\n ON s.Class_Date=d.Class_Date WHERE d.Class_Date IS NULL) AS Missing_Dates;",
+    "output": "+-----------------+---------------------+---------------+-------------------+---------------+\n| Attendance_Base | Attendance_Restored | Schedule_Base | Schedule_Restored | Missing_Dates |\n+-----------------+---------------------+---------------+-------------------+---------------+\n|               3 |                   3 |             2 |                 2 |             0 |\n+-----------------+---------------------+---------------+-------------------+---------------+\n",
+    "passed": true
+  },
+  {
+    "title": "Foreign key inventory",
+    "sql": "SELECT TABLE_NAME,COLUMN_NAME,REFERENCED_TABLE_NAME\nFROM information_schema.KEY_COLUMN_USAGE\nWHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL\nORDER BY TABLE_NAME,COLUMN_NAME;",
+    "output": "+---------------------+---------------+-----------------------+\n| TABLE_NAME          | COLUMN_NAME   | REFERENCED_TABLE_NAME |\n+---------------------+---------------+-----------------------+\n| Assignment          | Course_ID     | Course                |\n| Assignment          | Faculty_ID    | Faculty               |\n| Attendance          | Schedule_ID   | Class_Schedule        |\n| Attendance          | Student_ID    | Student               |\n| Class_Schedule      | Class_Date    | Calendar_Date         |\n| Class_Schedule      | Classroom_ID  | Classroom             |\n| Class_Schedule      | Course_ID     | Course                |\n| Course              | Department_ID | Department            |\n| Enrollment          | Course_ID     | Course                |\n| Enrollment          | Student_ID    | Student               |\n| Examination         | Course_ID     | Course                |\n| Faculty             | Department_ID | Department            |\n| Learning_Resource   | Course_ID     | Course                |\n| Learning_Resource   | Faculty_ID    | Faculty               |\n| Result              | Exam_ID       | Examination           |\n| Result              | Student_ID    | Student               |\n| Student             | Department_ID | Department            |\n| Submission          | Assignment_ID | Assignment            |\n| Submission          | Student_ID    | Student               |\n| Teaching_Assignment | Course_ID     | Course                |\n| Teaching_Assignment | Faculty_ID    | Faculty               |\n+---------------------+---------------+-----------------------+\n",
+    "passed": true
+  },
+  {
+    "title": "No FD counterexamples for attendance date",
+    "sql": "SELECT Schedule_ID FROM Attendance_Phase2\nGROUP BY Schedule_ID HAVING COUNT(DISTINCT Attendance_Date)>1;",
+    "output": "(Empty set: no violating rows.)",
+    "passed": true
+  },
+  {
+    "title": "No over-maximum marks in sample",
+    "sql": "SELECT 'Submission' AS Violation, s.Submission_ID AS ID\nFROM Submission s JOIN Assignment a USING(Assignment_ID)\nWHERE s.Obtained_Marks>a.Maximum_Marks\nUNION ALL\nSELECT 'Result', r.Result_ID FROM Result r\nJOIN Examination e USING(Exam_ID) WHERE r.Marks_Obtained>e.Maximum_Marks;",
+    "output": "(Empty set: no violating rows.)",
+    "passed": true
+  },
+  {
+    "title": "Primary key rejects duplicate",
+    "sql": "INSERT INTO Department VALUES (1,'Duplicate','DUP','Block X','dup@example.edu');",
+    "output": "ERROR 1062 (23000) at line 2: Duplicate entry '1' for key 'department.PRIMARY'\n",
+    "passed": true
+  },
+  {
+    "title": "Foreign key rejects missing parent",
+    "sql": "INSERT INTO Enrollment VALUES (99,999,1,'2026-08-01',3,'2026-2027','Active');",
+    "output": "ERROR 1452 (23000) at line 2: Cannot add or update a child row: a foreign key constraint fails (`smart_classroom_phase3_2510992793`.`enrollment`, CONSTRAINT `enrollment_ibfk_1` FOREIGN KEY (`Student_ID`) REFERENCES `student` (`Student_ID`))\n",
+    "passed": true
+  },
+  {
+    "title": "Alternate key rejects duplicate enrollment",
+    "sql": "INSERT INTO Enrollment VALUES (99,1,1,'2026-08-01',3,'2026-2027','Active');",
+    "output": "ERROR 1062 (23000) at line 2: Duplicate entry '1-1-3-2026-2027' for key 'enrollment.Student_ID'\n",
+    "passed": true
+  },
+  {
+    "title": "CHECK rejects nonpositive marks",
+    "sql": "INSERT INTO Assignment VALUES (99,1,1,'Invalid','Test','2026-11-20','2026-11-30 23:59:00',0,'Draft');",
+    "output": "ERROR 3819 (HY000) at line 2: Check constraint 'assignment_chk_1' is violated.\n",
+    "passed": true
+  },
+  {
+    "title": "Calendar rejects wrong weekday",
+    "sql": "INSERT INTO Calendar_Date VALUES ('2026-11-25','Monday');",
+    "output": "ERROR 3819 (HY000) at line 2: Check constraint 'ck_calendar_day' is violated.\n",
+    "passed": true
+  },
+  {
+    "title": "Failed inserts left base counts unchanged",
+    "sql": "SELECT (SELECT COUNT(*) FROM Department) AS Departments, (SELECT COUNT(*) FROM Enrollment) AS Enrollments, (SELECT COUNT(*) FROM Assignment) AS Assignments, (SELECT COUNT(*) FROM Calendar_Date) AS Dates;",
+    "output": "+-------------+-------------+-------------+-------+\n| Departments | Enrollments | Assignments | Dates |\n+-------------+-------------+-------------+-------+\n|           2 |           3 |           2 |     2 |\n+-------------+-------------+-------------+-------+\n",
+    "passed": true
+  }
+]

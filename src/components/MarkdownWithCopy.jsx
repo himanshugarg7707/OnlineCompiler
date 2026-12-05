@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, GitCompare } from 'lucide-react';
 
 function readText(node) {
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -32,12 +32,33 @@ function CodeBlock({ children, ...props }) {
     }
   };
 
+  const proposeDiff = () => {
+    const code = readText(children).replace(/\n$/, '');
+    window.dispatchEvent(
+      new CustomEvent('fullcode-propose-diff', {
+        detail: { code, source: 'Lucia AI' },
+      })
+    );
+  };
+
   return (
     <div className="markdown-code-block">
-      <button type="button" className="markdown-code-copy" onClick={copy} aria-label={copied ? 'Code copied' : 'Copy code'}>
-        {copied ? <Check size={13} /> : <Copy size={13} />}
-        <span>{copied ? 'Copied' : 'Copy'}</span>
-      </button>
+      <div className="markdown-code-actions">
+        <button
+          type="button"
+          className="markdown-code-diff"
+          onClick={proposeDiff}
+          title="Preview green/red inline diff inside editor with Accept/Reject hunks"
+          aria-label="Preview inline diff in editor"
+        >
+          <GitCompare size={13} />
+          <span>Inline Diff</span>
+        </button>
+        <button type="button" className="markdown-code-copy" onClick={copy} aria-label={copied ? 'Code copied' : 'Copy code'}>
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
       <pre {...props}>{children}</pre>
     </div>
   );

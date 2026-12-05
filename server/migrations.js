@@ -12,10 +12,6 @@ export function runMigrations() {
     migrationRun = (async () => {
       const client = await pool.connect();
       try {
-        await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
-          version TEXT PRIMARY KEY,
-          applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )`);
         const files = (await fs.readdir(directory)).filter((name) => name.endsWith('.sql')).sort();
         for (const filename of files) {
           const sql = await fs.readFile(path.join(directory, filename), 'utf8');
@@ -23,6 +19,10 @@ export function runMigrations() {
           try {
             // Transaction-scoped advisory locks work with Neon pooled connections.
             await client.query('SELECT pg_advisory_xact_lock($1)', [73429106]);
+            await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+              version TEXT PRIMARY KEY,
+              applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )`);
             const applied = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [filename]);
             if (applied.rowCount) {
               await client.query('COMMIT');

@@ -1,0 +1,207 @@
+{
+  "original": {
+    "Department": [
+      "Department_ID",
+      "Department_Name",
+      "Department_Code",
+      "Office_Location",
+      "Contact_Email"
+    ],
+    "Student": [
+      "Student_ID",
+      "Department_ID",
+      "First_Name",
+      "Last_Name",
+      "Email",
+      "Phone",
+      "Date_of_Birth",
+      "Admission_Date",
+      "Semester",
+      "Section",
+      "Student_Status"
+    ],
+    "Faculty": [
+      "Faculty_ID",
+      "Department_ID",
+      "First_Name",
+      "Last_Name",
+      "Email",
+      "Phone",
+      "Designation",
+      "Joining_Date",
+      "Specialization",
+      "Faculty_Status"
+    ],
+    "Course": [
+      "Course_ID",
+      "Department_ID",
+      "Course_Code",
+      "Course_Name",
+      "Credits",
+      "Semester",
+      "Course_Type",
+      "Course_Status"
+    ],
+    "Enrollment": [
+      "Enrollment_ID",
+      "Student_ID",
+      "Course_ID",
+      "Enrollment_Date",
+      "Semester",
+      "Academic_Year",
+      "Enrollment_Status"
+    ],
+    "Teaching_Assignment": [
+      "Teaching_ID",
+      "Faculty_ID",
+      "Course_ID",
+      "Academic_Year",
+      "Semester"
+    ],
+    "Classroom": [
+      "Classroom_ID",
+      "Room_Number",
+      "Building_Name",
+      "Floor_Number",
+      "Capacity",
+      "Room_Type",
+      "Room_Status"
+    ],
+    "Class_Schedule": [
+      "Schedule_ID",
+      "Course_ID",
+      "Classroom_ID",
+      "Day",
+      "Start_Time",
+      "End_Time",
+      "Class_Date",
+      "Schedule_Status"
+    ],
+    "Attendance": [
+      "Attendance_ID",
+      "Student_ID",
+      "Schedule_ID",
+      "Attendance_Date",
+      "Attendance_Status",
+      "Recorded_Time",
+      "Remarks"
+    ],
+    "Assignment": [
+      "Assignment_ID",
+      "Faculty_ID",
+      "Course_ID",
+      "Assignment_Title",
+      "Description",
+      "Assigned_Date",
+      "Due_Date",
+      "Maximum_Marks",
+      "Assignment_Status"
+    ],
+    "Submission": [
+      "Submission_ID",
+      "Assignment_ID",
+      "Student_ID",
+      "Submission_Date",
+      "Submission_Time",
+      "File_Reference",
+      "Obtained_Marks",
+      "Submission_Status",
+      "Faculty_Remarks"
+    ],
+    "Examination": [
+      "Exam_ID",
+      "Course_ID",
+      "Exam_Name",
+      "Exam_Date",
+      "Start_Time",
+      "End_Time",
+      "Maximum_Marks",
+      "Exam_Type",
+      "Exam_Status"
+    ],
+    "Result": [
+      "Result_ID",
+      "Student_ID",
+      "Exam_ID",
+      "Marks_Obtained",
+      "Grade",
+      "Result_Status",
+      "Published_Date"
+    ],
+    "Learning_Resource": [
+      "Resource_ID",
+      "Faculty_ID",
+      "Course_ID",
+      "Resource_Title",
+      "Resource_Type",
+      "Upload_Date",
+      "Resource_Link",
+      "Resource_Status"
+    ]
+  },
+  "checks": [
+    [
+      "Table inventory",
+      "SHOW FULL TABLES;"
+    ],
+    [
+      "Sample records in every table",
+      "SELECT 'Department' AS Table_Name, COUNT(*) AS Row_Count FROM Department\nUNION ALL\nSELECT 'Student' AS Table_Name, COUNT(*) AS Row_Count FROM Student\nUNION ALL\nSELECT 'Faculty' AS Table_Name, COUNT(*) AS Row_Count FROM Faculty\nUNION ALL\nSELECT 'Course' AS Table_Name, COUNT(*) AS Row_Count FROM Course\nUNION ALL\nSELECT 'Enrollment' AS Table_Name, COUNT(*) AS Row_Count FROM Enrollment\nUNION ALL\nSELECT 'Teaching_Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Teaching_Assignment\nUNION ALL\nSELECT 'Classroom' AS Table_Name, COUNT(*) AS Row_Count FROM Classroom\nUNION ALL\nSELECT 'Class_Schedule' AS Table_Name, COUNT(*) AS Row_Count FROM Class_Schedule\nUNION ALL\nSELECT 'Attendance' AS Table_Name, COUNT(*) AS Row_Count FROM Attendance\nUNION ALL\nSELECT 'Assignment' AS Table_Name, COUNT(*) AS Row_Count FROM Assignment\nUNION ALL\nSELECT 'Submission' AS Table_Name, COUNT(*) AS Row_Count FROM Submission\nUNION ALL\nSELECT 'Examination' AS Table_Name, COUNT(*) AS Row_Count FROM Examination\nUNION ALL\nSELECT 'Result' AS Table_Name, COUNT(*) AS Row_Count FROM Result\nUNION ALL\nSELECT 'Learning_Resource' AS Table_Name, COUNT(*) AS Row_Count FROM Learning_Resource\nUNION ALL\nSELECT 'Calendar_Date' AS Table_Name, COUNT(*) AS Row_Count FROM Calendar_Date;"
+    ],
+    [
+      "Enrollment JOIN",
+      "SELECT s.Student_ID, s.First_Name, c.Course_Code, e.Academic_Year\nFROM Enrollment e JOIN Student s USING(Student_ID)\nJOIN Course c USING(Course_ID) ORDER BY e.Enrollment_ID;"
+    ],
+    [
+      "Attendance JOIN and restored date",
+      "SELECT a.Attendance_ID, s.First_Name, c.Course_Code,\n a.Attendance_Date, d.Day, a.Attendance_Status\nFROM Attendance_Phase2 a JOIN Student s USING(Student_ID)\nJOIN Class_Schedule cs USING(Schedule_ID)\nJOIN Calendar_Date d ON d.Class_Date=cs.Class_Date\nJOIN Course c ON c.Course_ID=cs.Course_ID ORDER BY a.Attendance_ID;"
+    ],
+    [
+      "Result JOIN",
+      "SELECT s.First_Name, c.Course_Code, ex.Exam_Name,\n r.Marks_Obtained, ex.Maximum_Marks, r.Grade\nFROM Result r JOIN Student s USING(Student_ID)\nJOIN Examination ex USING(Exam_ID)\nJOIN Course c USING(Course_ID) ORDER BY r.Result_ID;"
+    ],
+    [
+      "Lossless date reconstruction",
+      "SELECT\n (SELECT COUNT(*) FROM Attendance) AS Attendance_Base,\n (SELECT COUNT(*) FROM Attendance_Phase2) AS Attendance_Restored,\n (SELECT COUNT(*) FROM Class_Schedule) AS Schedule_Base,\n (SELECT COUNT(*) FROM Schedule_Phase2) AS Schedule_Restored,\n (SELECT COUNT(*) FROM Class_Schedule s LEFT JOIN Calendar_Date d\n ON s.Class_Date=d.Class_Date WHERE d.Class_Date IS NULL) AS Missing_Dates;"
+    ],
+    [
+      "Foreign key inventory",
+      "SELECT TABLE_NAME,COLUMN_NAME,REFERENCED_TABLE_NAME\nFROM information_schema.KEY_COLUMN_USAGE\nWHERE TABLE_SCHEMA=DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL\nORDER BY TABLE_NAME,COLUMN_NAME;"
+    ],
+    [
+      "No FD counterexamples for attendance date",
+      "SELECT Schedule_ID FROM Attendance_Phase2\nGROUP BY Schedule_ID HAVING COUNT(DISTINCT Attendance_Date)>1;"
+    ],
+    [
+      "No over-maximum marks in sample",
+      "SELECT 'Submission' AS Violation, s.Submission_ID AS ID\nFROM Submission s JOIN Assignment a USING(Assignment_ID)\nWHERE s.Obtained_Marks>a.Maximum_Marks\nUNION ALL\nSELECT 'Result', r.Result_ID FROM Result r\nJOIN Examination e USING(Exam_ID) WHERE r.Marks_Obtained>e.Maximum_Marks;"
+    ]
+  ],
+  "failures": [
+    [
+      "Primary key rejects duplicate",
+      "INSERT INTO Department VALUES (1,'Duplicate','DUP','Block X','dup@example.edu');",
+      "ERROR 1062"
+    ],
+    [
+      "Foreign key rejects missing parent",
+      "INSERT INTO Enrollment VALUES (99,999,1,'2026-08-01',3,'2026-2027','Active');",
+      "ERROR 1452"
+    ],
+    [
+      "Alternate key rejects duplicate enrollment",
+      "INSERT INTO Enrollment VALUES (99,1,1,'2026-08-01',3,'2026-2027','Active');",
+      "ERROR 1062"
+    ],
+    [
+      "CHECK rejects nonpositive marks",
+      "INSERT INTO Assignment VALUES (99,1,1,'Invalid','Test','2026-11-20','2026-11-30 23:59:00',0,'Draft');",
+      "ERROR 3819"
+    ],
+    [
+      "Calendar rejects wrong weekday",
+      "INSERT INTO Calendar_Date VALUES ('2026-11-25','Monday');",
+      "ERROR 3819"
+    ]
+  ]
+}

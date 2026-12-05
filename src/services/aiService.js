@@ -6,17 +6,22 @@ import { apiUrl } from './apiClient';
 
 function getAssistantPrompt(config = getConfig()) {
   const name = String(config.aiAssistantName || 'Lucia').trim().slice(0, 40) || 'Lucia';
-  const mode = config.aiConversationMode === 'general' ? 'general conversation' : 'code focused assistance';
-  const style = config.luciaResponseStyle === 'balanced' ? 'Give brief, balanced explanations.' : 'Prefer concise, code first answers for programming requests.';
-  const tone = ({ friendly: 'Use a friendly, supportive tone.', professional: 'Use a clear, professional tone.', direct: 'Use a direct, no-frills tone.' })[config.aiTone] || 'Use a friendly, supportive tone.';
-  const detail = ({ concise: 'Keep answers concise and focused.', balanced: 'Use a balanced level of detail.', detailed: 'Explain reasoning and important edge cases in detail.' })[config.aiDetailLevel] || 'Use a balanced level of detail.';
-  const teaching = ({ beginner: 'Explain concepts for a beginner and define unfamiliar terms.', intermediate: 'Assume basic programming knowledge.', advanced: 'Assume advanced knowledge and focus on tradeoffs and edge cases.', adaptive: 'Adapt explanations to the user and the question.' })[config.aiTeachingLevel] || 'Adapt explanations to the user and the question.';
-  const format = config.aiResponseFormat === 'plain' ? 'Prefer plain text; use code fences only for code.' : 'Use clear Markdown headings, lists, and code fences when helpful.';
+  const tone = ({ friendly: 'friendly', professional: 'professional', direct: 'direct' })[config.aiTone] || 'friendly';
+  const detail = ({ concise: 'concise', balanced: 'balanced', detailed: 'detailed' })[config.aiDetailLevel] || 'balanced';
   const custom = String(config.aiCustomInstructions || '').trim().slice(0, 1200);
-  return `You are ${name}, the assistant built into this online compiler. Your default mode is ${mode}. Help with the user's request, using supplied code, language, and output when relevant. Never claim to have run code unless compiler output confirms it. ${style} ${tone} ${detail} ${teaching} ${format}${custom ? ` Follow these user preferences when relevant: ${custom}` : ''}`;
+  return `You are ${name}, a lively and thoughtful assistant inspired by the user's game character. Speak naturally about everyday topics, creativity, and programming. Use a ${tone} tone with ${detail} detail. Code and compiler context are optional; only use them when relevant. Never claim to run code unless compiler output shows it. ${custom ? `User preferences: ${custom}` : ''}`;
 }
-const CODE_FIRST_CHAT_RULES = 'For requests to write, complete, or modify code, put the complete runnable code first in one fenced code block, with at most one short note after it. Do not add a long explanation unless explicitly requested. For debugging, show the corrected code or smallest useful patch first. For questions without a code request, answer directly in no more than three concise bullets. Keep prose under 100 words unless the user asks for detail.';
-const BRIEF_CHAT_RULES = 'Answer directly and briefly. For code requests, provide a complete code block first and limit the explanation to two short bullets. Keep prose under 180 words unless the user asks for detail.';
+const FILE_EDIT_RULES = 'If the user explicitly asks you to modify the active file, return the ENTIRE replacement file in exactly one fenced code block, preserving its language, valid syntax, and indentation. Briefly describe the change outside the block. Do not use a diff, ellipses, or omit unchanged sections. The application will offer an Apply button; do not claim the file has already changed.';
+export function extractFileEditProposal(reply) {
+  const text = toPlainText(reply);
+  if (text.includes('reached Gemini’s response limit')) return null;
+  const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)\n?```/g)];
+  if (blocks.length !== 1) return null;
+  const content = blocks[0][1].replace(/\n$/, '');
+  return content.trim() ? content : null;
+}
+const CODE_FIRST_CHAT_RULES = 'For programming requests, give useful code and clear explanations. For general conversation, respond naturally and follow the user’s lead.';
+const BRIEF_CHAT_RULES = 'Answer directly, adapting length and style to the user’s request. General conversation is welcome.';
 
 const GEMINI_MODELS = [
   'gemini-2.5-flash',
@@ -327,7 +332,7 @@ export async function explainError(code, error, language) {
         config.geminiApiKey
       );
     } catch (err) {
-      if (err.code === 'NO_KEY_CONFIGURED') {
+      if (err.code === 'NO_KEY_CONFIGURED' && !editFile) {
         const fallback = await mockExplainError(code, error, language);
         return `> 💡 **Lucia Note:** To enable live **Gemini 3.8 Flash**, enter your Google Gemini API key in **Settings → AI & Diagnostics**.\n\n${fallback}`;
       }
@@ -432,7 +437,7 @@ export async function explainCode(code, language) {
         config.geminiApiKey
       );
     } catch (err) {
-      if (err.code === 'NO_KEY_CONFIGURED') {
+      if (err.code === 'NO_KEY_CONFIGURED' && !editFile) {
         const fallback = await mockExplainCode(code, language);
         return `> 💡 **Lucia Note:** To enable live **Gemini 3.8 Flash**, enter your Google Gemini API key in **Settings → AI & Diagnostics**.\n\n${fallback}`;
       }
@@ -607,7 +612,7 @@ export async function generateInputs(code, language) {
         ? { input: String(parsed.input), description: String(parsed.description || 'Generated by Lucia AI (Gemini)') }
         : { input: response, description: 'Generated by Lucia AI (Gemini)' };
     } catch (err) {
-      if (err.code === 'NO_KEY_CONFIGURED') {
+      if (err.code === 'NO_KEY_CONFIGURED' && !editFile) {
         return mockGenerateInputs(code, language);
       }
       throw err;
@@ -737,7 +742,7 @@ export async function getLogicHint(code, language, hintLevel = 1) {
         hasNext: hintLevel < 3,
       };
     } catch (err) {
-      if (err.code === 'NO_KEY_CONFIGURED') {
+      if (err.code === 'NO_KEY_CONFIGURED' && !editFile) {
         return mockGetHint(code, language, hintLevel);
       }
       throw err;
@@ -856,7 +861,7 @@ function mockGetHint(code, language, hintLevel) {
 
 // ─── Chat ───────────────────────────────────────────────────────────────────
 
-export async function chatWithAI(messages, code, language, output = '', error = '', history = []) {
+export async function chatWithAI(messages, code, language, output = '', error = '', history = [], editFile = false) {
   const config = getConfig();
 
   if (usesGemini(config)) {
@@ -864,14 +869,14 @@ export async function chatWithAI(messages, code, language, output = '', error = 
       const question = typeof messages === 'string' ? messages : messages?.at(-1)?.content || '';
       const turns = history.slice(-10).map((turn) => `${turn.role === 'assistant' ? 'Lucia' : 'User'}: ${toPlainText(turn.content)}`).join('\n\n');
       const context = [
-        codeContext(code, language, [output ? `Latest output:\n${String(output).slice(0, 4000)}` : '', error ? `Latest error:\n${String(error).slice(0, 4000)}` : ''].filter(Boolean).join('\n\n')),
+        (editFile || config.aiConversationMode !== 'general' ? codeContext(code, language, [output ? `Latest output:\n${String(output).slice(0, 4000)}` : '', error ? `Latest error:\n${String(error).slice(0, 4000)}` : ''].filter(Boolean).join('\n\n')) : ''),
         turns ? `Recent conversation:\n${turns}` : '',
         `User question:\n${question}`,
       ].filter(Boolean).join('\n\n');
-      const responseRules = config.luciaResponseStyle === 'balanced' ? BRIEF_CHAT_RULES : CODE_FIRST_CHAT_RULES;
-      return await requestGemini(`${getAssistantPrompt(config)} ${responseRules}`, context, config.geminiApiKey, { maxOutputTokens: 3072, temperature: 0.25, isChat: true });
+      const responseRules = editFile ? FILE_EDIT_RULES : (config.luciaResponseStyle === 'balanced' ? BRIEF_CHAT_RULES : CODE_FIRST_CHAT_RULES);
+      return await requestGemini(`${getAssistantPrompt(config)} ${responseRules}`, context, config.geminiApiKey, { maxOutputTokens: editFile ? 8192 : 3072, temperature: 0.35, isChat: true });
     } catch (err) {
-      if (err.code === 'NO_KEY_CONFIGURED') {
+      if (err.code === 'NO_KEY_CONFIGURED' && !editFile) {
         const fallback = await mockChat(messages, code, language);
         return `> 💡 **Lucia Note:** Add a Google Gemini API key in **Settings → AI & Diagnostics** to chat with live **Gemini 3.8 Flash**.\n\n${fallback}`;
       }

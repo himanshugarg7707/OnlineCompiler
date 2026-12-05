@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { json, Router } from 'express';
 import { requireAuth } from './authRoutes.js';
 import { isHostedEnvironment } from '../hostedMode.js';
 
@@ -83,7 +83,7 @@ function shouldCascadeModel(status, errMsg) {
 router.post('/generate', (req, res, next) => {
   if (isHostedEnvironment()) return requireAuth(req, res, next);
   return next();
-}, async (req, res) => {
+}, json({ limit: '1mb' }), async (req, res) => {
   const key = (
     req.headers['x-goog-api-key'] ||
     req.body?.apiKey ||

@@ -1,14 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import {
   generateRoomId,
-  joinCollabRoom,
-  leaveCollabRoom,
   broadcastWorkspaceChanges,
-  requestRoomRefresh,
   getRoomInviteUrl,
-  getCurrentRoomId,
   isValidRoomId,
   normalizeRoomId,
 } from '../services/liveShareService';
@@ -33,6 +29,7 @@ import './LiveShareModal.css';
 export default function LiveShareModal({ isOpen, onClose }) {
   const {
     state,
+    dispatch,
     collabRoomId,
     collabPeers,
     handleJoinCollabRoom,
@@ -41,7 +38,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
     showToast,
   } = useApp();
 
-  const { files, folders, activeUser } = state;
+  const { files, folders, activeUser, roomConnection } = state;
 
   const [inputRoomCode, setInputRoomCode] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -53,33 +50,22 @@ export default function LiveShareModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  const handleCreateNewRoom = () => {
-    const newCode = generateRoomId();
+  const openRoom = async (code, create = false) => {
     setJoinError('');
-    handleJoinCollabRoom(newCode);
-    showToast(`Created Live Collab Room ${newCode}! 🚀`);
+    try {
+      if (await handleJoinCollabRoom(code, create)) setInputRoomCode('');
+    } catch (error) {
+      setJoinError(error.message);
+    }
   };
 
-  const handleJoinByCode = (e) => {
-    e.preventDefault();
-    const raw = inputRoomCode.trim().toUpperCase();
-    if (!raw) {
-      setJoinError('Please enter a room code (e.g. ROOM-789X)');
-      showToast('Please enter a room code ❌');
+  const handleJoinByCode = (event) => {
+    event.preventDefault();
+    if (!isValidRoomId(inputRoomCode)) {
+      setJoinError('Enter a valid room code from your invite.');
       return;
     }
-
-    if (!isValidRoomId(raw)) {
-      setJoinError(`Invalid Room ID "${raw}". Room codes must be formatted like ROOM-XXXX (3-8 alphanumeric characters).`);
-      showToast(`Invalid Room ID (${raw}) ❌`);
-      return;
-    }
-
-    const clean = normalizeRoomId(raw);
-    setJoinError('');
-    handleJoinCollabRoom(clean);
-    showToast(`Joined Live Room ${clean}! 👥`);
-    setInputRoomCode('');
+    void openRoom(normalizeRoomId(inputRoomCode));
   };
 
   const handleCopyCode = () => {
@@ -99,21 +85,14 @@ export default function LiveShareModal({ isOpen, onClose }) {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleBroadcast = () => {
-    if (!activeRoom) return;
-    const ok = broadcastWorkspaceChanges(activeUser, files, folders, broadcastNote.trim());
-    if (ok) {
-      showToast('Broadcasted workspace changes to room members! 📡');
+  const handleBroadcast = async () => {
+    try {
+      await broadcastWorkspaceChanges(files, folders, broadcastNote.trim());
+      showToast('Workspace shared with the room.');
       setBroadcastNote('');
-    } else {
-      showToast('Failed to broadcast changes');
+    } catch (error) {
+      showToast(error.message);
     }
-  };
-
-  const handleRequestRefresh = () => {
-    if (!activeRoom) return;
-    requestRoomRefresh(activeUser);
-    showToast('Requested latest workspace refresh from room members! 🔄');
   };
 
   const handleLeave = () => {
@@ -134,7 +113,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
               <h2>Live Room Collaboration</h2>
               <span className="live-share-subtitle">
                 {activeRoom
-                  ? `Connected to Room: ${activeRoom}`
+                  ? `${activeRoom} · ${roomConnection}`
                   : 'Real-time multi-peer workspace synchronization'}
               </span>
             </div>
@@ -157,7 +136,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
                 <button
                   type="button"
                   className="btn-create-room"
-                  onClick={handleCreateNewRoom}
+                  disabled={roomConnection === 'connecting'} onClick={() => openRoom(generateRoomId(), true)}
                 >
                   <Plus size={15} />
                   <span>Create Room</span>
@@ -180,7 +159,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
                     }}
                     className={`live-code-input ${joinError ? 'input-error' : ''}`}
                   />
-                  <button type="submit" className="btn-join-room">
+                  <button type="submit" className="btn-join-room" disabled={roomConnection === 'connecting'}>
                     <LogIn size={15} />
                     <span>Join Room</span>
                   </button>
@@ -235,7 +214,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
                     </div>
                     <div className="peer-info">
                       <strong>{activeUser?.username || 'You (Active User)'}</strong>
-                      <span className="peer-tag">Host / You</span>
+                      <span className="peer-tag">You</span>
                     </div>
                   </div>
 
@@ -275,7 +254,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
                     onChange={(e) => setBroadcastNote(e.target.value)}
                     className="broadcast-note-input"
                   />
-                  <button className="btn-broadcast-now" onClick={handleBroadcast}>
+                  <button className="btn-broadcast-now" disabled={roomConnection !== 'connected'} onClick={handleBroadcast}>
                     <Send size={13} />
                     <span>Broadcast</span>
                   </button>
@@ -304,7 +283,7 @@ export default function LiveShareModal({ isOpen, onClose }) {
                     handlePullRoomChanges();
                     onClose();
                   }}
-                  title="Pull latest changes from room snapshot and peers"
+                  title="Open the last workspace shared in this room"
                 >
                   <RotateCw size={13} />
                   <span>Pull Latest Changes</span>

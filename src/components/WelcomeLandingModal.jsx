@@ -2,10 +2,8 @@ import { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import {
-  loginOrRegister,
+  authenticateAccount,
   generateFirstLastInitials,
-  getActiveUser,
-  logoutUser,
 } from '../services/authService';
 import {
   X,
@@ -39,6 +37,7 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const previewInitials = useMemo(() => {
     return generateFirstLastInitials(username);
@@ -66,22 +65,14 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
     setError('');
 
     const cleanUser = username.trim();
-    const cleanPwd = password.trim();
-
-    if (!cleanUser) {
-      setError('Please choose a username.');
-      return;
-    }
-    if (cleanPwd.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (mode === 'signup' && confirmPassword.trim() && cleanPwd !== confirmPassword.trim()) {
-      setError('Passwords do not match. Please verify.');
+    if (mode === 'signup' && password !== confirmPassword) {
+      setError('Passwords do not match.');
       return;
     }
 
-    const res = await loginOrRegister(cleanUser, cleanPwd, rememberMe);
+    setSubmitting(true);
+    const res = await authenticateAccount(mode, cleanUser, password, rememberMe);
+    setSubmitting(false);
     if (!res.success) {
       setError(res.error || 'Authentication failed');
       return;
@@ -91,6 +82,8 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
       localStorage.setItem('fullcode_visited_landing_v1', 'true');
     } catch {}
 
+    setPassword('');
+    setConfirmPassword('');
     await handleSwitchUser(res.user);
     showToast(`Welcome aboard, ${res.user.username}! Happy coding 🚀`);
     onClose();
@@ -107,7 +100,6 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
 
   const handleLogout = () => {
     handleLogoutUser();
-    showToast('Logged out of account');
   };
 
   const featuresComparison = [
@@ -288,6 +280,7 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
                       <User size={15} className="input-icon" />
                       <input
                         type="text"
+                        autoComplete="username"
                         placeholder="Choose username (e.g. dev_coder)"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
@@ -309,6 +302,7 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
                       <Lock size={15} className="input-icon" />
                       <input
                         type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                         placeholder="Enter your password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -347,6 +341,7 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
                         <ShieldCheck size={15} className="input-icon" />
                         <input
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           placeholder="Re-enter your password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
@@ -368,8 +363,8 @@ export default function WelcomeLandingModal({ isOpen, onClose }) {
                   </div>
 
                   {/* Primary Submit Button */}
-                  <button type="submit" className="btn-landing-submit">
-                    <span>{mode === 'signup' ? 'Create Account & Start Coding' : 'Sign In'}</span>
+                  <button type="submit" className="btn-landing-submit" disabled={submitting}>
+                    <span>{submitting ? 'Connecting…' : mode === 'signup' ? 'Create Account & Start Coding' : 'Sign In'}</span>
                     <ArrowRight size={15} />
                   </button>
 

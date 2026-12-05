@@ -13,6 +13,22 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var root = document.getElementById('root');
+        var startupError = '';
+        function showStartupError(message) {
+          startupError = String(message || 'Unknown startup error');
+          if (root && !root.children.length) {
+            root.innerHTML = '<div style="min-height:100vh;display:grid;place-items:center;background:#101017;color:#eee;font:16px system-ui;padding:24px"><div><h2>FullCode could not start</h2><p id="startup-detail" style="max-width:700px;overflow-wrap:anywhere"></p><button onclick="location.reload()">Reload</button></div></div>';
+            document.getElementById('startup-detail').textContent = startupError;
+          }
+        }
+        window.addEventListener('error', function (event) { showStartupError(event.message || ('Failed to load ' + (event.target && event.target.src || 'an app asset'))); }, true);
+        window.addEventListener('unhandledrejection', function (event) { showStartupError(event.reason && (event.reason.stack || event.reason.message) || event.reason); });
+        setTimeout(function () { if (root && !root.children.length) showStartupError(startupError || 'The app script did not load. Check that the bundled assets are available.'); }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

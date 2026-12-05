@@ -14,11 +14,12 @@ class InMemoryDatabase {
     this.createdAt = new Date().toISOString();
   }
 
-  createTable(tableName, columnDefs) {
+  createTable(tableName, columnDefs, foreignKeys = []) {
     const cleanName = tableName.toLowerCase();
     this.tables[cleanName] = {
       name: tableName,
       type: 'table',
+      foreignKeys,
       columns: columnDefs, // array of { name, type, isPk, notNull, default }
       rows: [],
       autoIncrementSeq: 1,
@@ -68,6 +69,18 @@ export function generateTableDdl(table) {
     }
     return def;
   });
+  const keys = new Map();
+  for (const foreignKey of table.foreignKeys || []) {
+    const matching = keys.get(foreignKey.id) || [];
+    matching.push(foreignKey);
+    keys.set(foreignKey.id, matching);
+  }
+  for (const pairs of keys.values()) {
+    const columns = pairs.map((pair) => quoteSqlIdentifier(pair.from)).join(', ');
+    const targetCols = pairs.every((pair) => pair.to)
+      ? ` (${pairs.map((pair) => quoteSqlIdentifier(pair.to)).join(', ')})` : '';
+    colDefs.push(`  FOREIGN KEY (${columns}) REFERENCES ${quoteSqlIdentifier(pairs[0].table)}${targetCols}`);
+  }
   return `CREATE TABLE ${table.name} (\n${colDefs.join(',\n')}\n);`;
 }
 
@@ -133,6 +146,14 @@ function initDatabases() {
   } else {
     // Add the built-in HR sample without replacing any existing user data.
     seedHrDatabase();
+    const university = inMemoryDatabases.get('university_db');
+    const students = university?.getTable('students');
+    const departments = university?.getTable('departments');
+    if (students && !students.foreignKeys &&
+        students.columns.map((column) => column.name).join(',') === 'student_id,first_name,last_name,gpa,dept_id' &&
+        departments?.columns.some((column) => column.name === 'dept_id' && column.isPk)) {
+      students.foreignKeys = readForeignKey('FOREIGN KEY (dept_id) REFERENCES departments (dept_id)', 0);
+    }
     persistDatabases();
   }
 }
@@ -249,6 +270,7 @@ function seedDefaultDatabases() {
     { name: 'gpa', type: 'REAL', notNull: true },
     { name: 'dept_id', type: 'INTEGER' },
   ]);
+  university.tables.students.foreignKeys = readForeignKey('FOREIGN KEY (dept_id) REFERENCES departments (dept_id)', 0);
   university.tables.students.rows = [
     { student_id: 1, first_name: 'Alex', last_name: 'Mercer', gpa: 3.85, dept_id: 1 },
     { student_id: 2, first_name: 'Sarah', last_name: 'Connor', gpa: 3.92, dept_id: 1 },
@@ -423,8 +445,11 @@ function splitSqlList(value) {
   for (let index = 0; index < value.length; index++) {
     const char = value[index];
     if (quote) {
-      if (char === quote && value[index - 1] !== '\\') quote = '';
-    } else if (char === "'" || char === '"') quote = char;
+      if (char === quote && value[index - 1] !== '\\') {
+        if (value[index + 1] === quote) index++;
+        else quote = '';
+      }
+    } else if (char === "'" || char === '"' || char === "`") quote = char;
     else if (char === '(') depth++;
     else if (char === ')') depth--;
     else if (char === ',' && depth === 0) {
@@ -434,6 +459,45 @@ function splitSqlList(value) {
   }
   if (value.slice(start).trim()) values.push(value.slice(start).trim());
   return values;
+}
+
+function quoteSqlIdentifier(name) {
+  return `"${name.replaceAll('"', '""')}"`;
+}
+
+const sqlIdentifier = /(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]+\]|[\w$-]+)/.source;
+const tableForeignKey = new RegExp(
+  String.raw`^(?:CONSTRAINT\s+${sqlIdentifier}\s+)?FOREIGN\s+KEY\s*\(([^)]+)\)\s+REFERENCES\s+(${sqlIdentifier})(?:\s*\(([^)]+)\))?`, 'i'
+);
+const sqlColumnReference = `(?:${sqlIdentifier}\\.)?${sqlIdentifier}`;
+const sqlJoin = new RegExp(
+  `^(?:\\s+(?:AS\\s+)?(${sqlIdentifier}))?\\s+(?:(INNER|LEFT(?:\\s+OUTER)?)\\s+)?JOIN\\s+(${sqlIdentifier})(?:\\s+(?:AS\\s+)?(${sqlIdentifier}))?\\s+ON\\s+([\\s\\S]+?)(?=\\s+(?:WHERE|GROUP|ORDER|LIMIT)\\b|$)`, 'i'
+);
+const sqlJoinEquality = new RegExp(`^(${sqlColumnReference})\\s*=\\s*(${sqlColumnReference})$`, 'i');
+const sqlJoinColumn = new RegExp(`^(?:(${sqlIdentifier})\\.)?(${sqlIdentifier})$`, 'i');
+const inlineForeignKey = new RegExp(String.raw`\bREFERENCES\s+(${sqlIdentifier})(?:\s*\(([^)]+)\))?`, 'i');
+
+function unquoteSqlName(name) {
+  const first = name[0];
+  if (first === '"') return name.slice(1, -1).replaceAll('""', '"');
+  if (first === '`') return name.slice(1, -1).replaceAll('``', '`');
+  return first === '[' ? name.slice(1, -1) : name;
+}
+
+function readForeignKey(definition, id, column) {
+  const tableLevel = definition.match(tableForeignKey);
+  const inline = column && definition.match(inlineForeignKey);
+  if (!tableLevel && !inline) return [];
+  const from = tableLevel ? splitSqlList(tableLevel[1]).map(unquoteSqlName) : [column];
+  const targetTable = unquoteSqlName(tableLevel ? tableLevel[2] : inline[1]);
+  const targets = tableLevel ? tableLevel[3] : inline[2];
+  const to = targets ? splitSqlList(targets).map(unquoteSqlName) : [];
+  return from.map((name, seq) => ({
+    id, seq, table: targetTable, from: name, to: to[seq] || null,
+    on_update: definition.match(/\bON\s+UPDATE\s+(NO ACTION|RESTRICT|SET NULL|SET DEFAULT|CASCADE)/i)?.[1].toUpperCase() || 'NO ACTION',
+    on_delete: definition.match(/\bON\s+DELETE\s+(NO ACTION|RESTRICT|SET NULL|SET DEFAULT|CASCADE)/i)?.[1].toUpperCase() || 'NO ACTION',
+    match: 'NONE',
+  }));
 }
 
 function evaluateRoutineExpression(expression, variables) {
@@ -678,7 +742,7 @@ export function transpileSqlForSqlite(sql) {
   // 4. CREATE TABLE normalization
   if (/^CREATE\s+TABLE\b/i.test(s)) {
     s = s.replace(/\bUNSIGNED\b/gi, '');
-    s = s.replace(/\b(?:INT|INTEGER|TINYINT|SMALLINT|MEDIUMINT|BIGINT)\s*(?:\(\s*\d+\s*\))?/gi, 'INTEGER');
+    s = s.replace(/\b(?:INTEGER|INT|TINYINT|SMALLINT|MEDIUMINT|BIGINT)\b\s*(?:\(\s*\d+\s*\))?/gi, 'INTEGER');
     s = s.replace(/\)\s*(?:ENGINE\s*=\s*\w+|DEFAULT\s+CHARSET\s*=\s*\w+|CHARSET\s*=\s*\w+|COLLATE\s*=\s*\w+|AUTO_INCREMENT\s*=\s*\d+)+;/gi, ');');
     s = s.replace(/COLLATE\s*(?:=\s*)?(?:utf8\w*|latin1\w*)/gi, 'COLLATE NOCASE');
     if (/PRIMARY\s+KEY\s*\([^)]*\b/i.test(s)) {
@@ -710,7 +774,7 @@ export function executeSelectStatement(selectStmt, activeDb, currentActiveDbName
   const columnsClause = selectMatch[1].trim();
   const rawTableName = selectMatch[2].replace(/["']/g, '');
   const tableName = rawTableName.toLowerCase();
-  const restClause = selectMatch[3].trim();
+  const restClause = selectMatch[3];
 
   // Handle virtual system tables: sqlite_master / sqlite_schema
   if (tableName === 'sqlite_master' || tableName === 'sqlite_schema') {
@@ -815,30 +879,43 @@ export function executeSelectStatement(selectStmt, activeDb, currentActiveDbName
 
   let resultRows = (table.rows || []).map((r) => ({ ...r }));
 
-  // Check for simple JOIN in restClause e.g. JOIN table2 [alias2] ON t1.id = t2.id
   let workingRest = restClause;
-  const joinMatch = restClause.match(/^(?:\s+(?:AS\s+)?([a-zA-Z0-9_"-]+))?\s+(?:(?:INNER|LEFT(?:\s+OUTER)?)\s+)?JOIN\s+([a-zA-Z0-9_"-]+)(?:\s+(?:AS\s+)?([a-zA-Z0-9_"-]+))?\s+ON\s+([a-zA-Z0-9_.]+)\s*=\s*([a-zA-Z0-9_.]+)([\s\S]*)/i);
-  if (joinMatch) {
-    const table2Name = joinMatch[2].replace(/["']/g, '').toLowerCase();
-    const joinKey1 = joinMatch[4].split('.').pop().trim();
-    const joinKey2 = joinMatch[5].split('.').pop().trim();
-    workingRest = (joinMatch[6] || '').trim();
-
-    const table2 = activeDb?.getTable(table2Name);
-    if (table2 && table2.rows) {
-      const joined = [];
-      resultRows.forEach((r1) => {
-        const matches = table2.rows.filter((r2) => String(r1[joinKey1]) === String(r2[joinKey2]) || String(r1[joinKey2]) === String(r2[joinKey1]));
-        if (matches.length > 0) {
-          matches.forEach((r2) => {
-            joined.push({ ...r1, ...r2 });
-          });
-        }
+  let joinedColumns = [];
+  const join = restClause.match(sqlJoin);
+  if (join) {
+    const [, leftAlias, joinType, rightName, rightAlias, condition] = join;
+    const rightTable = activeDb?.getTable(unquoteSqlName(rightName));
+    const leftLabel = unquoteSqlName(leftAlias || table.name).toLowerCase();
+    const rightLabel = unquoteSqlName(rightAlias || rightName).toLowerCase();
+    const pairs = condition.trim().split(/\s+AND\s+/i).map((item) => {
+      const equality = item.match(sqlJoinEquality);
+      return equality?.slice(1).map((value) => {
+        const [, qualifier, column] = value.match(sqlJoinColumn);
+        return { qualifier: qualifier ? unquoteSqlName(qualifier).toLowerCase() : '', column: unquoteSqlName(column) };
       });
-      if (joined.length > 0) {
-        resultRows = joined;
-      }
+    });
+    if (!rightTable || pairs.some((pair) => !pair)) {
+      return { success: false, error: 'Invalid JOIN table or condition.', columns: [], rows: [], rowCount: 0 };
     }
+    workingRest = restClause.slice(join[0].length);
+    joinedColumns = rightTable.columns.map(({ name }) => name);
+    const emptyRight = Object.fromEntries(joinedColumns.map((name) => [name, null]));
+    const sortKey = (reference, defaultSide) => {
+      if (!reference.qualifier) return defaultSide;
+      if (reference.qualifier === rightLabel || (reference.qualifier === rightTable.name.toLowerCase() &&
+          reference.qualifier !== leftLabel && reference.qualifier !== table.name.toLowerCase())) return 'right';
+      return 'left';
+    };
+    resultRows = resultRows.flatMap((left) => {
+      const matches = rightTable.rows.filter((right) => pairs.every(([a, b]) => {
+        const leftValue = (sortKey(a, 'left') === 'left' ? left : right)[a.column];
+        const rightValue = (sortKey(b, 'right') === 'right' ? right : left)[b.column];
+        return leftValue != null && rightValue != null && String(leftValue) === String(rightValue);
+      }));
+      return matches.length
+        ? matches.map((right) => ({ ...left, ...right }))
+        : joinType?.toUpperCase().startsWith('LEFT') ? [{ ...emptyRight, ...left }] : [];
+    });
   }
 
   // Handle simple WHERE clause
@@ -932,7 +1009,7 @@ export function executeSelectStatement(selectStmt, activeDb, currentActiveDbName
   let projectedRows = resultRows;
 
   if (columnsClause === '*') {
-    outColumns = (table.columns || []).map((c) => c.name);
+    outColumns = [...new Set([...(table.columns || []).map((column) => column.name), ...joinedColumns])];
     if (outColumns.length === 0 && resultRows[0]) {
       outColumns = Object.keys(resultRows[0]);
     }
@@ -1181,7 +1258,18 @@ export async function executeSqlInBrowser(sqlQuery) {
     }
 
     // 1f. ALTER TABLE ... ADD FOREIGN KEY
-    if (/^ALTER\s+TABLE\s+[a-zA-Z0-9_"-]+\s+ADD\s+(?:CONSTRAINT\s+[a-zA-Z0-9_"-]+\s+)?FOREIGN\s+KEY\b/i.test(stmt)) {
+    const addForeignKey = stmt.match(/^ALTER\s+TABLE\s+([a-zA-Z0-9_"-]+)\s+ADD\s+(?:CONSTRAINT\s+[a-zA-Z0-9_"-]+\s+)?FOREIGN\s+KEY\b/i);
+    if (addForeignKey) {
+      const table = inMemoryDatabases.get(currentActiveDbName)?.getTable(unquoteSqlName(addForeignKey[1]));
+      const definition = stmt.replace(/^ALTER\s+TABLE\s+\S+\s+ADD\s+/i, '');
+      const foreignKeys = table?.foreignKeys || [];
+      const nextId = Math.max(-1, ...foreignKeys.map((foreignKey) => foreignKey.id)) + 1;
+      const keys = readForeignKey(definition, nextId);
+      if (!table || !keys.length) {
+        return { success: false, error: 'Could not register this foreign key on the selected table.', statusCode: 1 };
+      }
+      table.foreignKeys = [...foreignKeys, ...keys];
+      persistDatabases();
       executionLogs.push(`ℹ️ Foreign key constraint registered.`);
       finalResult = {
         success: true,
@@ -1551,11 +1639,14 @@ export async function executeSqlInBrowser(sqlQuery) {
     // 4g. PRAGMA foreign_key_list / index_list / index_info
     const pragmaFkMatch = stmt.match(/^PRAGMA\s+foreign_key_list\s*\(([^)]+)\)/i);
     if (pragmaFkMatch) {
+      const database = inMemoryDatabases.get(currentActiveDbName);
+      const table = database?.getTable(unquoteSqlName(pragmaFkMatch[1].trim().replace(/^'|'$/g, '')));
+      const rows = table?.foreignKeys || [];
       finalResult = {
         success: true,
         columns: ['id', 'seq', 'table', 'from', 'to', 'on_update', 'on_delete', 'match'],
-        rows: [],
-        rowCount: 0,
+        rows,
+        rowCount: rows.length,
         type: 'SELECT',
       };
       continue;
@@ -1686,25 +1777,41 @@ export async function executeSqlInBrowser(sqlQuery) {
     }
 
     // 7. CREATE TABLE
-    const createTableMatch = stmt.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_"-]+)\s*\(([\s\S]+)\)/i);
+    const createTableMatch = stmt.match(new RegExp(
+      String.raw`^CREATE\s+TABLE\s+(?:(IF\s+NOT\s+EXISTS)\s+)?(${sqlIdentifier})\s*\(([\s\S]+)\)`, 'i'
+    ));
     if (createTableMatch) {
       const activeDb = inMemoryDatabases.get(currentActiveDbName) || inMemoryDatabases.get('main_db');
-      const tableName = createTableMatch[1].replace(/["']/g, '');
-      const body = createTableMatch[2];
+      const [, createIfMissing, rawName, body] = createTableMatch;
+      const tableName = unquoteSqlName(rawName);
 
       const columnDefs = [];
-      const lines = body.split(/,(?![^(]*\))/);
+      const foreignKeys = [];
+      let foreignKeyId = 0;
+      const lines = splitSqlList(body);
       const pkMatch = body.match(/PRIMARY\s+KEY\s*\(([^)]+)\)/i);
       const pkCols = pkMatch ? pkMatch[1].split(',').map((c) => c.trim().replace(/["'`]/g, '').toLowerCase()) : [];
 
       for (const line of lines) {
         const trimmedLine = line.trim();
+        const tableKey = readForeignKey(trimmedLine, foreignKeyId);
+        if (tableKey.length) {
+          foreignKeys.push(...tableKey);
+          foreignKeyId++;
+          continue;
+        }
         if (!trimmedLine || /^PRIMARY\s+KEY/i.test(trimmedLine) || /^FOREIGN\s+KEY/i.test(trimmedLine) || /^KEY\b/i.test(trimmedLine) || /^INDEX\b/i.test(trimmedLine)) {
           continue;
         }
-        const parts = trimmedLine.split(/\s+/);
-        const colName = parts[0].replace(/["'`]/g, '');
-        const colType = (parts[1] || 'TEXT').toUpperCase();
+        const name = trimmedLine.match(new RegExp(`^${sqlIdentifier}`))?.[0];
+        if (!name) continue;
+        const colName = unquoteSqlName(name);
+        const colType = (trimmedLine.slice(name.length).trim().split(/\s+/)[0] || 'TEXT').toUpperCase();
+        const inlineKey = readForeignKey(trimmedLine.slice(name.length), foreignKeyId, colName);
+        if (inlineKey.length) {
+          foreignKeys.push(...inlineKey);
+          foreignKeyId++;
+        }
         const isPk = /PRIMARY\s+KEY/i.test(trimmedLine) || pkCols.includes(colName.toLowerCase());
         const notNull = /NOT\s+NULL/i.test(trimmedLine) || isPk;
 
@@ -1712,11 +1819,14 @@ export async function executeSqlInBrowser(sqlQuery) {
           name: colName,
           type: colType,
           isPk,
+          primaryKeyOrder: isPk ? Math.max(0, pkCols.indexOf(colName.toLowerCase())) + 1 : 0,
           notNull,
         });
       }
 
-      activeDb.createTable(tableName, columnDefs);
+      if (!createIfMissing || !activeDb.getTable(tableName)) {
+        activeDb.createTable(tableName, columnDefs, foreignKeys);
+      }
       persistDatabases();
       executionLogs.push(`✅ Table '${tableName}' created in '${activeDb.name}'.`);
       finalResult = {

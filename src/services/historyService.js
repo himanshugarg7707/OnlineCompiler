@@ -1,7 +1,8 @@
+import { workspaceKey } from './workspaceScope';
 // Local Version History & Snapshot Restore Service
 import { isIncognitoActive } from './storageService';
 
-const STORAGE_HISTORY_KEY = 'fullcode_version_history_v1';
+const STORAGE_HISTORY_KEY = workspaceKey('fullcode_version_history_v1');
 const MAX_SNAPSHOTS = 40;
 
 /**

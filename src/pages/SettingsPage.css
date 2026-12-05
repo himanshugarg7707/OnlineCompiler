@@ -1498,11 +1498,18 @@
   padding-top: 34px;
 }
 
-.markdown-code-copy {
+.markdown-code-actions {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   top: 6px;
   right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.markdown-code-copy,
+.markdown-code-diff {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1516,7 +1523,13 @@
   cursor: pointer;
 }
 
-.markdown-code-copy:hover {
+.markdown-code-diff {
+  color: var(--accent-cyan, #4cd7f6);
+  border-color: rgba(76, 215, 246, 0.3);
+}
+
+.markdown-code-copy:hover,
+.markdown-code-diff:hover {
   color: var(--text-primary);
   border-color: var(--accent-cyan);
 }

@@ -1,10 +1,11 @@
+import { workspaceKey } from './workspaceScope';
 // Security, Encryption & Item Lock Service
 // Provides password-protected encryption for Files, Folders, and Notebooks
 // using WebCrypto PBKDF2 + AES-GCM (with safe fallback) so contents remain protected
 // even during live room broadcasts and workspace exports.
 
-const STORAGE_PROTECTED_KEY = 'fullcode_security_protected_items_v1';
-const LOCKS_STORAGE_KEY = 'fullcode_security_locks_v1';
+const STORAGE_PROTECTED_KEY = workspaceKey('fullcode_security_protected_items_v1');
+const LOCKS_STORAGE_KEY = workspaceKey('fullcode_security_locks_v1');
 
 // Session-level unlocked cache (cleared when tab closes or explicitly locked)
 const unlockedSessions = new Set();

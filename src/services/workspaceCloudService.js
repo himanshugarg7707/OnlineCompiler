@@ -1,109 +1,114 @@
-import { apiFetch, hasDedicatedApiBackend } from './apiClient';
-import { getActiveUser } from './authService';
+import { apiFetch } from './apiClient';
+import { getVerifiedUserId } from './authService';
+import { getWorkspaceOwnerId, workspaceKey } from './workspaceScope';
 
-let healthCheckPromise;
-let saveTimer;
-let pendingWorkspace;
-let cloudStatus = { configured: hasDedicatedApiBackend(), connected: false, message: 'Not connected' };
+const pending = new Map();
+let timer;
+let flushing = false;
+let cloudStatus = { configured: true, connected: false, message: 'Not connected' };
 
-function setCloudStatus(next) {
-  const changedMessage = next.message && next.message !== cloudStatus.message;
-  cloudStatus = next;
-  if (changedMessage && !next.connected && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('fullcode-workspace-sync-error', { detail: { message: next.message } }));
+function setCloudStatus(connected, message) {
+  const changed = message !== cloudStatus.message;
+  cloudStatus = { configured: true, connected, message };
+  if (changed && !connected) {
+    window.dispatchEvent(new CustomEvent('fullcode-workspace-sync-error', { detail: { message } }));
   }
-}
-
-async function ensureCloudDatabase() {
-  if (!hasDedicatedApiBackend() && !import.meta.env.DEV) {
-    setCloudStatus({ configured: false, connected: false, message: 'Set VITE_API_BASE_URL to the separate backend URL.' });
-    return false;
-  }
-  if (!healthCheckPromise) {
-    healthCheckPromise = apiFetch('/api/health', { signal: AbortSignal.timeout(10_000) })
-      .then(async (response) => {
-        const data = await response.json().catch(() => ({}));
-        const connected = response.ok && data?.workspaceDatabase?.connected === true;
-        setCloudStatus({
-          configured: hasDedicatedApiBackend() || Boolean(import.meta.env.DEV),
-          connected,
-          message: connected ? 'Connected to PostgreSQL workspace storage.' : (data?.workspaceDatabase?.configured
-            ? 'Backend is reachable, but its workspace database is unavailable.'
-            : 'Add DATABASE_URL to the backend to enable cloud workspace storage.'),
-        });
-        return connected;
-      })
-      .catch((_error) => {
-        setCloudStatus({ configured: hasDedicatedApiBackend(), connected: false, message: 'Backend is unavailable. Your local workspace remains available.' });
-        return false;
-      })
-      .finally(() => {
-        // A failed check must not permanently disable cloud sync for this tab.
-        if (!cloudStatus.connected) healthCheckPromise = null;
-      });
-  }
-  return healthCheckPromise;
 }
 
 export function getWorkspaceCloudStatus() {
   return { ...cloudStatus };
 }
 
-export async function loadCloudWorkspace(workspaceId = 'ws_default') {
-  if (!getActiveUser()) return null;
-  if (!(await ensureCloudDatabase())) return null;
+function ownerMatches(ownerId) {
+  return Boolean(ownerId && ownerId === getVerifiedUserId() && ownerId === getWorkspaceOwnerId());
+}
+
+// Include the owner this tab expects. Another tab might have replaced the
+// session cookie between scheduling a save and actually sending it.
+function workspaceUrl(ownerId, workspaceId) {
+  const path = workspaceId ? '/' + encodeURIComponent(workspaceId) : '';
+  return `/api/workspaces${path}?expectedOwner=${encodeURIComponent(ownerId)}`;
+}
+
+function dirtyKey(id) {
+  return workspaceKey(`fullcode_unsynced_${id}`);
+}
+
+export function hasUnsyncedWorkspace(id) {
+  try { return Boolean(localStorage.getItem(dirtyKey(id))); }
+  catch { return false; }
+}
+
+async function getWorkspaceData(ownerId, workspaceId) {
+  const response = await apiFetch(workspaceUrl(ownerId, workspaceId), { signal: AbortSignal.timeout(20_000) });
+  if (response.status === 404) return {};
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Could not load cloud workspace.');
+  return payload;
+}
+
+export async function listCloudWorkspaces() {
+  const ownerId = getWorkspaceOwnerId();
+  if (!ownerMatches(ownerId)) return [];
+  const data = await getWorkspaceData(ownerId);
+  return ownerMatches(ownerId) ? data.workspaces || [] : [];
+}
+
+export async function loadCloudWorkspace(workspaceId) {
+  const ownerId = getWorkspaceOwnerId();
+  if (!ownerMatches(ownerId)) return null;
   try {
-    const response = await apiFetch(`/api/workspaces/${encodeURIComponent(workspaceId)}`, {
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (response.status === 404) return null;
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      setCloudStatus({ ...cloudStatus, connected: false, message: 'Sign in again to sync cloud workspaces. Local files remain available.' });
-      return null;
+    if (!workspaceId) {
+      const list = await getWorkspaceData(ownerId);
+      workspaceId = list.workspaces?.[0]?.id;
+      if (!workspaceId || !ownerMatches(ownerId)) return null;
     }
-    if (!response.ok) throw new Error(payload.error || `Backend request failed (${response.status}).`);
-    return payload.workspace || null;
+    const data = await getWorkspaceData(ownerId, workspaceId);
+    if (!ownerMatches(ownerId)) return null;
+    setCloudStatus(true, 'Connected to PostgreSQL workspace storage.');
+    return data.workspace || null;
   } catch (error) {
-    setCloudStatus({ ...cloudStatus, connected: false, message: error.message || 'Could not load the cloud workspace. Local files remain available.' });
+    setCloudStatus(false, error.message || 'Could not load the cloud workspace. Local files remain available.');
     return null;
   }
 }
 
-async function savePendingWorkspace() {
-  const snapshot = pendingWorkspace;
-  if (!snapshot || !getActiveUser() || !(await ensureCloudDatabase())) return;
-  pendingWorkspace = null;
+async function flushSaves() {
+  if (flushing) return;
+  flushing = true;
   try {
-    const response = await apiFetch(`/api/workspaces/${encodeURIComponent(snapshot.workspaceId)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(snapshot.data),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) throw new Error('Sign in again to sync cloud workspaces. Your local files are safe.');
-    if (!response.ok) throw new Error(payload.error || `Workspace save failed (${response.status}).`);
-    setCloudStatus({ configured: true, connected: true, message: 'Workspace backed up to PostgreSQL.' });
-  } catch (error) {
-    setCloudStatus({ ...cloudStatus, connected: false, message: error.message || 'Cloud workspace save failed. Local files remain available.' });
-    console.warn('[Workspace Sync] Cloud backup failed; local browser data remains available.', error);
-  }
-  if (pendingWorkspace && !saveTimer) {
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void savePendingWorkspace();
-    }, 750);
+    while (pending.size) {
+      const [id, entry] = pending.entries().next().value;
+      pending.delete(id);
+      if (!ownerMatches(entry.ownerId)) continue;
+      try {
+        const response = await apiFetch(workspaceUrl(entry.ownerId, id), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry.data),
+          signal: AbortSignal.timeout(60_000),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Could not save the workspace.');
+        if (!ownerMatches(entry.ownerId)) continue;
+        if (localStorage.getItem(dirtyKey(id)) === entry.version) localStorage.removeItem(dirtyKey(id));
+        setCloudStatus(true, 'Workspace backed up to PostgreSQL.');
+      } catch (error) {
+        setCloudStatus(false, error.message || 'Cloud save failed. Your local files remain available.');
+      }
+    }
+  } finally {
+    flushing = false;
   }
 }
 
 export function scheduleCloudWorkspaceSave(workspaceId, data) {
-  if (data?.incognito || !getActiveUser() || !Array.isArray(data?.files) || data.files.length === 0) return;
-  if (!hasDedicatedApiBackend() && !import.meta.env.DEV) return;
-  pendingWorkspace = { workspaceId: workspaceId || 'ws_default', data };
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    void savePendingWorkspace();
-  }, 1_500);
+  const ownerId = getWorkspaceOwnerId();
+  if (data?.incognito || !ownerMatches(ownerId) || !Array.isArray(data.files)) return;
+  const id = workspaceId || 'ws_default';
+  const version = crypto.randomUUID();
+  try { localStorage.setItem(dirtyKey(id), version); } catch {}
+  pending.set(id, { ownerId, data, version });
+  clearTimeout(timer);
+  timer = setTimeout(flushSaves, 1_500);
 }

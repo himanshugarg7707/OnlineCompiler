@@ -18,9 +18,17 @@ import {
   Activity,
   AlertCircle,
   Eye,
+  Bug,
+  Brain,
+  Package,
+  Radio,
 } from 'lucide-react';
 import ComplexityTab from './ComplexityTab';
 import StepVisualizerTab from './StepVisualizerTab';
+import DebuggerPanel from './DebuggerPanel';
+import MistakeTrackerPanel from './MistakeTrackerPanel';
+import PackageManagerPanel from './PackageManagerPanel';
+import InteractiveRunnerPanel from './InteractiveRunnerPanel';
 import LanguageIcon from './LanguageIcon';
 import { getFriendlyLanguageName, getCompilationIdentifier } from '../services/languageDetector';
 import { isLocalEnvironment } from '../services/judge0Service';
@@ -28,9 +36,13 @@ import './OutputPanel.css';
 
 const TABS = [
   { id: 'output', label: 'Program Output', icon: Terminal },
+  { id: 'interactive', label: 'Interactive Stdin', icon: Radio },
   { id: 'input', label: 'Custom Input (stdin)', icon: Keyboard },
   { id: 'terminal', label: 'Terminal / Shell', icon: TerminalSquare },
+  { id: 'debugger', label: 'Debugger', icon: Bug },
   { id: 'visualizer', label: 'Step Visualizer', icon: Eye },
+  { id: 'packages', label: 'Packages', icon: Package },
+  { id: 'mistakes', label: 'Mistake Drills', icon: Brain },
   { id: 'problems', label: 'Problems & Errors', icon: AlertCircle },
   { id: 'complexity', label: 'Complexity Analyzer', icon: Activity },
   { id: 'explanation', label: 'AI Explanation', icon: BrainCircuit },
@@ -1130,7 +1142,7 @@ export default function OutputPanel({
                       srcDoc={htmlOutput}
                       title="Map Visualization"
                       style={{ width: '100%', height: '360px', border: 'none', background: '#ffffff' }}
-                      sandbox="allow-scripts allow-same-origin"
+                      sandbox="allow-scripts"
                     />
                   </div>
                 )}
@@ -1148,6 +1160,18 @@ export default function OutputPanel({
 
         {/* Visualizer Tab */}
         {activeTab === 'visualizer' && <StepVisualizerTab />}
+
+        {/* Interactive Debugger Tab */}
+        {activeTab === 'debugger' && <DebuggerPanel />}
+
+        {/* Live Interactive Stdin Runner Tab */}
+        {activeTab === 'interactive' && <InteractiveRunnerPanel />}
+
+        {/* Package & Dependency Manager Tab */}
+        {activeTab === 'packages' && <PackageManagerPanel />}
+
+        {/* Spaced-Repetition Mistake Tracker Tab */}
+        {activeTab === 'mistakes' && <MistakeTrackerPanel />}
 
         {/* Complexity Tab */}
         {activeTab === 'complexity' && <ComplexityTab />}

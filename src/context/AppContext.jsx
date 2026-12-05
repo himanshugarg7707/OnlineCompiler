@@ -1,3 +1,4 @@
+import { getWorkspaceOwnerId, workspaceKey } from '../services/workspaceScope';
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef } from 'react';
 import JSZip from 'jszip';
 import {
@@ -12,13 +13,15 @@ import {
 } from '../services/languageDetector';
 import { sanitizeFilenameIdentifier, syncJavaClassWithFilename } from '../services/identifierSanitizer';
 import { executeCode } from '../services/judge0Service';
-import { explainError, explainCode, generateInputs, getLogicHint, chatWithAI } from '../services/aiService';
+import { recordMistake } from '../services/mistakeTrackerService';
+import { explainError, explainCode, generateInputs, getLogicHint, chatWithAI, extractFileEditProposal } from '../services/aiService';
 import { getConfig, updateConfig } from '../services/configService';
 import { decodeSharedWorkspace, clearShareHash } from '../services/shareService';
 import { recordSnapshot } from '../services/historyService';
 import { formatCode } from '../services/formatterService';
 import {
   getActiveUser,
+  getVerifiedUserId,
   restoreAuthSession,
   logoutUser,
   saveUserWorkspace,
@@ -68,10 +71,8 @@ import {
 import {
   joinCollabRoom,
   leaveCollabRoom,
-  broadcastWorkspaceChanges,
   sendRoomChatMessage,
   sendRoomTyping,
-  sendRoomMessage,
   CLIENT_ID,
   getRoomFromUrl,
   getLatestRoomSnapshot,
@@ -102,12 +103,12 @@ export function resolveLanguage(fileOrLang, filename = '') {
   return defaultLang;
 }
 
-const STORAGE_FILES_KEY = 'fullcode_files_v3';
-const STORAGE_ACTIVE_KEY = 'fullcode_active_file_id_v3';
-const STORAGE_STDIN_KEY = 'fullcode_stdin_v3';
-const STORAGE_FOLDERS_KEY = 'fullcode_folders_v3';
-const STORAGE_OPEN_TABS_KEY = 'fullcode_open_tabs_v3';
-const STORAGE_LAST_PAGE_KEY = 'fullcode_last_active_page_v2';
+const STORAGE_FILES_KEY = workspaceKey('fullcode_files_v3');
+const STORAGE_ACTIVE_KEY = workspaceKey('fullcode_active_file_id_v3');
+const STORAGE_STDIN_KEY = workspaceKey('fullcode_stdin_v3');
+const STORAGE_FOLDERS_KEY = workspaceKey('fullcode_folders_v3');
+const STORAGE_OPEN_TABS_KEY = workspaceKey('fullcode_open_tabs_v3');
+const STORAGE_LAST_PAGE_KEY = workspaceKey('fullcode_last_active_page_v2');
 
 function getInitialPage() {
   if (isIncognitoActive()) {
@@ -116,6 +117,7 @@ function getInitialPage() {
   try {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash || '';
+      if (hash.startsWith('#room=')) return 'editor';
       if (hash.includes('test-suite')) return 'test-suite';
       if (hash.includes('/sql')) return 'sql';
       // If user had settings in hash, clear it on refresh so they don't get trapped in settings
@@ -172,16 +174,6 @@ function normalizeLoadedFiles(files) {
   return files.map((f) => {
     // 1. Data files (.csv, .tsv)
     if (f.name?.endsWith('.csv') || f.name?.endsWith('.tsv')) {
-      let content = f.content;
-      if (
-        !content ||
-        !content.trim() ||
-        content.includes('public class') ||
-        content.includes('import java.') ||
-        content.trim() === '# Start here'
-      ) {
-        content = getStarterTemplate(712, f.name);
-      }
       return {
         ...f,
         language: {
@@ -191,37 +183,12 @@ function normalizeLoadedFiles(files) {
           extension: 'csv',
           icon: '📊',
         },
-        content,
+        content: f.content,
       };
     }
 
     const safeLang = resolveLanguage(f.language, f.name);
-    let content = f.content;
-
-    // Clean untouched default trash boilerplate if present
-    if (typeof content === 'string') {
-      const trimmed = content.trim();
-      const isJava = f.name?.endsWith('.java') || safeLang?.id === 62;
-      const isCpp = f.name?.endsWith('.cpp') || safeLang?.id === 54;
-
-      if (
-        isJava &&
-        (
-          (trimmed.includes('class Main') && trimmed.includes('public static void main') && trimmed.includes('// Start here') && !trimmed.includes('System.out') && !trimmed.includes('Scanner') && !trimmed.includes('=')) ||
-          (trimmed.includes('Scanner sc = new Scanner(System.in);') && trimmed.includes('System.out.println("Running '))
-        )
-      ) {
-        content = '// Start here\n';
-      } else if (
-        isCpp &&
-        (
-          (trimmed.includes('#include <iostream>') && trimmed.includes('using namespace std;') && trimmed.includes('int main()') && trimmed.includes('// Start here') && trimmed.includes('return 0;') && !trimmed.includes('cout') && !trimmed.includes('vector')) ||
-          (trimmed.includes('cout << "Running ') && trimmed.includes('return 0;'))
-        )
-      ) {
-        content = '// Start here\n';
-      }
-    }
+    const content = f.content;
 
     const isIpynb = f.name?.endsWith('.ipynb') || f.language?.id === 710 || f.language?.monacoLanguage === 'ipynb';
     if (!isIpynb) {
@@ -241,13 +208,6 @@ function normalizeLoadedFiles(files) {
     else if (hasJava) targetLang = 'java';
     else if (hasCpp) targetLang = 'cpp';
     else if (hasJs) targetLang = 'javascript';
-
-    if (
-      typeof content === 'string' &&
-      (content.includes('Interactive Notebook') || content.includes('Google Colab Environment'))
-    ) {
-      content = createDefaultNotebookJson(targetLang || 'python');
-    }
 
     if (targetLang === 'java') {
       return {
@@ -435,12 +395,12 @@ if (sharedPayload && Array.isArray(sharedPayload.files) && sharedPayload.files.l
 
 const initialActiveFile = initialFiles.find((f) => f.id === initialActiveId) || initialFiles[0];
 const initialConfig = getConfig();
-const initialUser = getActiveUser();
+const initialUser = getWorkspaceOwnerId() ? getActiveUser() : null;
 
 // Check if user should be shown the optional login landing on arrival
 const shouldShowWelcomeOnArrival = (() => {
   try {
-    if (sharedPayload) return false;
+    if (sharedPayload || getRoomFromUrl()) return false;
     // Default page is optional login when user is not authenticated
     return !initialUser;
   } catch {
@@ -506,6 +466,7 @@ const initialState = {
   incomingModalOpen: false,
   incomingUpdate: null,
   collabRoomId: null,
+  roomConnection: 'disconnected',
   collabPeers: [],
   roomChatMessages: [],
   roomTypingUsers: [],
@@ -647,6 +608,14 @@ function debouncedSaveStateToStorage(files, activeFileId, stdin, folders, openFi
 
 function reducer(state, action) {
   switch (action.type) {
+    case 'APPLY_AI_FILE_EDIT': {
+      const { fileId, previousContent, content } = action.payload;
+      const target = state.files.find((file) => file.id === fileId);
+      if (!target || target.content !== previousContent) return state;
+      const files = state.files.map((file) => file.id === fileId ? { ...file, content } : file);
+      debouncedSaveStateToStorage(files, state.activeFileId, state.stdin, state.folders, state.openFileIds, state.currentWorkspaceId, state.currentWorkspaceName, state.subjectId);
+      return { ...state, files, code: state.activeFileId === fileId ? content : state.code, errorLine: null };
+    }
     case 'SET_CODE': {
       const newCode = action.payload;
       const updatedFiles = state.files.map((file) => {
@@ -1539,28 +1508,30 @@ function reducer(state, action) {
       return {
         ...state,
         collabRoomId: action.payload,
-        roomChatMessages: action.payload ? state.roomChatMessages : [],
+        collabPeers: [],
+        roomChatMessages: [],
         roomTypingUsers: [],
+        unreadRoomChatCount: 0,
+        incomingModalOpen: false,
+        incomingUpdate: null,
       };
+    case 'SET_ROOM_CONNECTION':
+      return { ...state, roomConnection: action.payload };
     case 'SET_COLLAB_PEERS':
       return { ...state, collabPeers: action.payload };
     case 'ADD_ROOM_CHAT_MSG':
+      if (state.roomChatMessages.some(({ id, senderClientId }) =>
+        id === action.payload.id && senderClientId === action.payload.senderClientId)) return state;
       return {
         ...state,
-        roomChatMessages: [...state.roomChatMessages, action.payload],
+        roomChatMessages: [...state.roomChatMessages, action.payload].sort((a, b) => a.seq - b.seq).slice(-100),
         unreadRoomChatCount:
-          state.roomChatDrawerOpen || action.payload.senderClientId === CLIENT_ID
+          state.roomChatDrawerOpen || action.initial || action.payload.senderClientId === CLIENT_ID
             ? state.unreadRoomChatCount
             : state.unreadRoomChatCount + 1,
       };
-    case 'SET_ROOM_TYPING': {
-      const { user, isTyping, senderClientId } = action.payload;
-      const filtered = state.roomTypingUsers.filter((u) => u.clientId !== senderClientId);
-      return {
-        ...state,
-        roomTypingUsers: isTyping ? [...filtered, { ...user, clientId: senderClientId }] : filtered,
-      };
-    }
+    case 'SET_ROOM_TYPING':
+      return { ...state, roomTypingUsers: action.payload };
     case 'TOGGLE_ROOM_CHAT_DRAWER':
       return {
         ...state,
@@ -2393,6 +2364,11 @@ export function AppProvider({ children }) {
       config: state.config,
     });
 
+    if (getWorkspaceOwnerId() !== newUser.id) {
+      window.location.reload();
+      return;
+    }
+
     // Load target user's workspace
     const targetWorkspace = await loadCloudWorkspace(state.currentWorkspaceId || 'ws_default') || loadUserWorkspace(newUser.id);
     let newFiles, newFolders, newActiveId, newOpenIds, newStdin, newConfig;
@@ -2456,61 +2432,21 @@ export function AppProvider({ children }) {
       });
     }
     await logoutUser();
+    window.location.reload();
+    return true;
 
-    // Load guest workspace or clean starter
-    const guestWorkspace = loadUserWorkspace(null);
-    let newFiles, newFolders, newActiveId, newOpenIds, newStdin;
-
-    if (guestWorkspace && Array.isArray(guestWorkspace.files) && guestWorkspace.files.length > 0) {
-      newFiles = guestWorkspace.files;
-      newFolders = guestWorkspace.folders || [];
-      newActiveId = guestWorkspace.activeFileId || newFiles[0].id;
-      newOpenIds = guestWorkspace.openFileIds || [newActiveId];
-      newStdin = guestWorkspace.stdin || '';
-    } else {
-      const defaultStarter = {
-        id: `file-${Date.now()}`,
-        name: 'main.py',
-        content: getStarterTemplate(71),
-        language: getLanguageById(71),
-      };
-      newFiles = [defaultStarter];
-      newFolders = [];
-      newActiveId = defaultStarter.id;
-      newOpenIds = [defaultStarter.id];
-      newStdin = '';
-    }
-
-    dispatch({
-      type: 'HYDRATE_USER_WORKSPACE',
-      payload: {
-        activeUser: null,
-        files: newFiles,
-        folders: newFolders,
-        activeFileId: newActiveId,
-        openFileIds: newOpenIds,
-        stdin: newStdin,
-        config: state.config,
-      },
-    });
-
-    saveStateToStorage(newFiles, newActiveId, newStdin, newFolders, newOpenIds);
-    showToast('Logged out 👋 Switched to Guest workspace');
   }, [state.activeUser, state.files, state.folders, state.activeFileId, state.openFileIds, state.stdin, state.config, showToast]);
 
-  const authRestoreStarted = useRef(false);
+  const switchUserRef = useRef(handleSwitchUser);
+  useEffect(() => { switchUserRef.current = handleSwitchUser; }, [handleSwitchUser]);
   useEffect(() => {
-    if (authRestoreStarted.current) return;
-    authRestoreStarted.current = true;
+    if (getVerifiedUserId()) return;
     let cancelled = false;
     restoreAuthSession().then(async (result) => {
-      if (cancelled) return;
-      if (result.authenticated && result.user) {
-        await handleSwitchUser(result.user);
-      }
+      if (!cancelled && result.authenticated && result.user) await switchUserRef.current(result.user);
     }).catch((error) => console.warn('[Auth] Could not restore session:', error));
     return () => { cancelled = true; };
-  }, [handleSwitchUser, handleLogoutUser, state.activeUser]);
+  }, []);
 
   useEffect(() => {
     const onSyncError = (event) => showToast(`Cloud sync issue: ${event.detail?.message || 'Local files remain available.'}`);
@@ -2585,6 +2521,13 @@ export function AppProvider({ children }) {
       dispatch({ type: 'SET_EXECUTION_RESULT', payload: result });
 
       if (result.error) {
+        recordMistake({
+          userId: state.activeUser?.id || getVerifiedUserId() || 'guest',
+          language: state.detectedLanguage?.name || activeFile?.language?.name || 'Code',
+          errorText: result.error,
+          codeSnippet: codeToRun,
+          source: 'compiler',
+        });
         explainError(codeToRun, result.error, state.detectedLanguage?.name)
           .then((res) => {
             const explanationText = typeof res === 'string' ? res : (res?.content || res?.markdown || res?.explanation || '');
@@ -2704,8 +2647,11 @@ export function AppProvider({ children }) {
     }
   }, [state.files, state.activeFileId, state.detectedLanguage, state.hintLevel, showToast]);
 
+  const chatRequestPending = useRef(false);
   const handleSendMessage = useCallback(
     async (userMessage) => {
+      if (chatRequestPending.current || !String(userMessage || '').trim()) return;
+      chatRequestPending.current = true;
       dispatch({
         type: 'ADD_CHAT_MESSAGE',
         payload: { role: 'user', content: userMessage, timestamp: Date.now() },
@@ -2715,18 +2661,20 @@ export function AppProvider({ children }) {
 
       try {
         const activeFile = state.files.find((f) => f.id === state.activeFileId) || state.files[0];
+        const editFile = /\b(edit|modify|update|change|fix|refactor|rewrite|implement|add|remove|delete)\b/i.test(userMessage) && /\b(code|file|function|method|class|program|bug|error|line|it|this)\b/i.test(userMessage);
         const reply = await chatWithAI(
           userMessage,
-          activeFile.content,
+          activeFile?.content || '',
           state.detectedLanguage?.name || 'Python 3',
           state.output,
           state.stderr,
-          state.chatMessages
+          state.chatMessages,
+          editFile
         );
 
         dispatch({
           type: 'ADD_CHAT_MESSAGE',
-          payload: { role: 'assistant', content: reply, timestamp: Date.now() },
+          payload: { role: 'assistant', content: reply, timestamp: Date.now(), editProposal: editFile && state.config?.aiProvider === 'gemini' && activeFile ? (() => { const content = extractFileEditProposal(reply); return content ? { fileId: activeFile.id, fileName: activeFile.name, previousContent: activeFile.content, content } : null; })() : null },
         });
       } catch (err) {
         dispatch({
@@ -2738,185 +2686,59 @@ export function AppProvider({ children }) {
           },
         });
       } finally {
+        chatRequestPending.current = false;
         dispatch({ type: 'SET_CHAT_TYPING', payload: false });
       }
     },
-    [state.files, state.activeFileId, state.detectedLanguage, state.output, state.stderr, state.chatMessages]
+    [state.files, state.activeFileId, state.detectedLanguage, state.output, state.stderr, state.chatMessages, state.config?.aiProvider]
   );
 
-  // Collab state references to avoid stale closure in message events
-  const filesRef = useRef(state.files);
-  const foldersRef = useRef(state.folders);
   const activeUserRef = useRef(state.activeUser);
-  const collabPeersRef = useRef(state.collabPeers);
-  const roomChatDrawerOpenRef = useRef(state.roomChatDrawerOpen);
+  useEffect(() => { activeUserRef.current = state.activeUser; }, [state.activeUser]);
 
-  useEffect(() => {
-    filesRef.current = state.files;
-    foldersRef.current = state.folders;
-    activeUserRef.current = state.activeUser;
-    collabPeersRef.current = state.collabPeers;
-    roomChatDrawerOpenRef.current = state.roomChatDrawerOpen;
-  });
-
-  // Live Collaboration Handlers
-  const handleJoinCollabRoom = useCallback((roomId) => {
-    if (!roomId) return;
-    const joinedId = joinCollabRoom(roomId, activeUserRef.current, (message) => {
-      if (!message) return;
-
-      if (message.type === 'PEER_JOIN') {
-        const peer = {
-          ...message.user,
-          clientId: message.senderClientId,
-        };
-        dispatch({
-          type: 'SET_COLLAB_PEERS',
-          payload: [
-            ...collabPeersRef.current.filter((p) => p.clientId !== message.senderClientId),
-            peer,
-          ],
-        });
-        showToast(`${peer.username || 'Collaborator'} joined the room! 👥`);
-
-        // Send back an acknowledgment so the joining peer registers us too
-        sendRoomMessage({
-          type: 'PEER_ACK',
-          user: activeUserRef.current || { username: 'Collaborator', avatarInitials: 'CB', avatarColor: '#00d4ff' },
-          senderClientId: CLIENT_ID,
-        });
-
-        // Automatically push current workspace to newly joined peer
-        if (filesRef.current && filesRef.current.length > 0) {
-          broadcastWorkspaceChanges(
-            activeUserRef.current,
-            filesRef.current,
-            foldersRef.current,
-            'Auto sync workspace for joined peer'
-          );
+  const handleJoinCollabRoom = useCallback((roomId, create = false) =>
+    joinCollabRoom(roomId, activeUserRef.current, {
+      onJoined: (joinedId) => {
+        dispatch({ type: 'SET_COLLAB_ROOM', payload: joinedId });
+        dispatch({ type: 'SET_COLLAB_MODAL', payload: false });
+        dispatch({ type: 'SET_WELCOME_MODAL', payload: false });
+        dispatch({ type: 'SET_ROOM_CHAT_DRAWER', payload: true });
+        history.replaceState(null, '', `#room=${joinedId}`);
+      },
+      onStatus: (status) => dispatch({ type: 'SET_ROOM_CONNECTION', payload: status }),
+      onPeers: (peers) => dispatch({ type: 'SET_COLLAB_PEERS', payload: peers }),
+      onTyping: (peers) => dispatch({ type: 'SET_ROOM_TYPING', payload: peers }),
+      onMessage: (message, initial) => {
+        if (message.type === 'CHAT_MESSAGE') {
+          dispatch({ type: 'ADD_ROOM_CHAT_MSG', payload: message, initial });
+        } else if (message.type === 'PUSH_WORKSPACE' && !initial) {
+          dispatch({ type: 'SET_INCOMING_MODAL', payload: { isOpen: true, updateData: message } });
         }
-      } else if (message.type === 'PEER_ACK') {
-        const peer = {
-          ...message.user,
-          clientId: message.senderClientId,
-        };
-        dispatch({
-          type: 'SET_COLLAB_PEERS',
-          payload: [
-            ...collabPeersRef.current.filter((p) => p.clientId !== message.senderClientId),
-            peer,
-          ],
-        });
-      } else if (message.type === 'PEER_LEAVE') {
-        dispatch({
-          type: 'SET_COLLAB_PEERS',
-          payload: collabPeersRef.current.filter((p) => p.clientId !== message.senderClientId),
-        });
-        showToast(`${message.user?.username || 'Collaborator'} left the room 👋`);
-      } else if (message.type === 'PUSH_WORKSPACE') {
-        dispatch({
-          type: 'SET_INCOMING_MODAL',
-          payload: { isOpen: true, updateData: message },
-        });
-      } else if (message.type === 'REQUEST_REFRESH') {
-        broadcastWorkspaceChanges(
-          activeUserRef.current,
-          filesRef.current,
-          foldersRef.current,
-          'Auto response to refresh request'
-        );
-      } else if (message.type === 'CHAT_MESSAGE') {
-        dispatch({
-          type: 'ADD_ROOM_CHAT_MSG',
-          payload: message,
-        });
-        if (!roomChatDrawerOpenRef.current) {
-          showToast(`💬 ${message.sender?.username || 'Member'}: ${message.text || 'Shared code snippet'}`);
-        }
-      } else if (message.type === 'USER_TYPING') {
-        dispatch({
-          type: 'SET_ROOM_TYPING',
-          payload: {
-            user: message.sender,
-            isTyping: message.isTyping,
-            senderClientId: message.senderClientId,
-          },
-        });
-      }
-    }, (peersList) => {
-      if (Array.isArray(peersList)) {
-        dispatch({ type: 'SET_COLLAB_PEERS', payload: peersList });
-      }
-    });
-
-    if (joinedId) {
-      dispatch({ type: 'SET_COLLAB_ROOM', payload: joinedId });
-
-      // If room snapshot already exists, load it immediately on joining
-      const existingSnapshot = getLatestRoomSnapshot(joinedId);
-      if (existingSnapshot && Array.isArray(existingSnapshot.files) && existingSnapshot.files.length > 0) {
-        dispatch({
-          type: 'SET_INCOMING_MODAL',
-          payload: { isOpen: true, updateData: existingSnapshot },
-        });
-      }
-    }
-  }, [showToast]);
+      },
+    }, create), []);
 
   const handlePullRoomChanges = useCallback(() => {
-    if (!state.collabRoomId) return;
-
-    // 1. Check if there is an existing room snapshot saved
     const snapshot = getLatestRoomSnapshot(state.collabRoomId);
-    if (snapshot && Array.isArray(snapshot.files) && snapshot.files.length > 0) {
-      dispatch({
-        type: 'SET_INCOMING_MODAL',
-        payload: {
-          isOpen: true,
-          updateData: {
-            sender: snapshot.sender || { username: 'Room Snapshot' },
-            files: snapshot.files,
-            folders: snapshot.folders || [],
-            note: snapshot.note || 'Latest recorded room snapshot',
-            timestamp: snapshot.timestamp || Date.now(),
-          },
-        },
-      });
-      showToast('Loaded latest room changes! 📥');
+    if (snapshot) {
+      dispatch({ type: 'SET_INCOMING_MODAL', payload: { isOpen: true, updateData: snapshot } });
+    } else {
+      showToast('No workspace has been shared in this room yet.');
     }
-
-    // 2. Also send request to all online peers
-    requestRoomRefresh(state.activeUser);
-    showToast('Requested latest changes from room members 🔄');
-  }, [state.collabRoomId, state.activeUser, showToast]);
+  }, [state.collabRoomId, showToast]);
 
   const handleLeaveCollabRoom = useCallback(() => {
-    leaveCollabRoom(state.activeUser);
+    leaveCollabRoom();
     dispatch({ type: 'SET_COLLAB_ROOM', payload: null });
-    dispatch({ type: 'SET_COLLAB_PEERS', payload: [] });
-  }, [state.activeUser]);
+    dispatch({ type: 'SET_ROOM_CONNECTION', payload: 'disconnected' });
+    dispatch({ type: 'SET_ROOM_CHAT_DRAWER', payload: false });
+  }, []);
 
-  const handleSendRoomChatMessage = useCallback((text, codeSnippet = null) => {
-    if (!state.collabRoomId) return;
-    const msgId = `chat-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`;
-    const msg = {
-      type: 'CHAT_MESSAGE',
-      id: msgId,
-      roomId: state.collabRoomId,
-      sender: state.activeUser || { username: 'Guest', avatarInitials: 'GT', avatarColor: '#00d4ff' },
-      senderClientId: CLIENT_ID,
-      text: text ? text.trim() : '',
-      codeSnippet: codeSnippet || null,
-      timestamp: Date.now(),
-    };
-    sendRoomChatMessage(state.activeUser, text, codeSnippet);
-    dispatch({ type: 'ADD_ROOM_CHAT_MSG', payload: msg });
-  }, [state.collabRoomId, state.activeUser]);
+  const handleSendRoomChatMessage = useCallback(async (text, codeSnippet = null) => {
+    const message = await sendRoomChatMessage(text, codeSnippet);
+    dispatch({ type: 'ADD_ROOM_CHAT_MSG', payload: message });
+  }, []);
 
-  const handleSendRoomTyping = useCallback((isTyping) => {
-    if (!state.collabRoomId) return;
-    sendRoomTyping(state.activeUser, isTyping);
-  }, [state.collabRoomId, state.activeUser]);
+  const handleSendRoomTyping = useCallback((isTyping) => sendRoomTyping(isTyping), []);
 
   const handleAcceptIncomingChanges = useCallback(() => {
     const updateData = state.incomingUpdate;
@@ -2935,6 +2757,7 @@ export function AppProvider({ children }) {
         name: f.name,
         content: f.content,
         language: f.language || getLanguageFromFilename(f.name),
+        isLocked: Boolean(f.isLocked),
       })),
       ...retainedFiles,
     ];
@@ -2973,17 +2796,20 @@ export function AppProvider({ children }) {
     showToast('Declined workspace update ❌');
   }, [showToast]);
 
-  // Auto-join room if room code in URL hash on boot
+  // Invite links open the room on arrival, including links opened in an existing tab.
   useEffect(() => {
-    const roomCodeFromUrl = getRoomFromUrl();
-    if (roomCodeFromUrl && !state.collabRoomId) {
-      if (isValidRoomId(roomCodeFromUrl)) {
-        handleJoinCollabRoom(normalizeRoomId(roomCodeFromUrl));
-      } else {
-        showToast(`Invalid room ID in link: ${roomCodeFromUrl} ❌`);
-      }
-    }
-  }, [handleJoinCollabRoom, state.collabRoomId, showToast]);
+    const joinFromLink = () => {
+      const code = getRoomFromUrl();
+      if (!code || !isValidRoomId(code)) return;
+      handleJoinCollabRoom(normalizeRoomId(code)).catch((error) => {
+        showToast(error.message);
+        dispatch({ type: 'SET_COLLAB_MODAL', payload: true });
+      });
+    };
+    joinFromLink();
+    window.addEventListener('hashchange', joinFromLink);
+    return () => window.removeEventListener('hashchange', joinFromLink);
+  }, [handleJoinCollabRoom, showToast]);
 
   const handleUpdateConfig = useCallback((updates) => {
     const merged = updateConfig(updates);

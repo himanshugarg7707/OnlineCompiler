@@ -1,9 +1,10 @@
+import { workspaceKey } from './workspaceScope';
 // GitHub Remote Integration Service for OnlineCompiler
 // Enables linking empty or existing GitHub repositories to pull and push workspace code.
 
 import { detectLanguageByFilename } from './languageDetector';
 
-const GITHUB_CONFIG_KEY = 'fullcode_github_remote_config_v1';
+const GITHUB_CONFIG_KEY = workspaceKey('fullcode_github_remote_config_v1');
 
 export function getGitHubConfig() {
   try {

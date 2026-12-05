@@ -1,4 +1,5 @@
-const STORAGE_KEY = 'fullcode_lucia_chat_history_v1';
+import { workspaceKey } from './workspaceScope';
+const STORAGE_KEY = workspaceKey('fullcode_lucia_chat_history_v1');
 const MAX_CHATS = 40;
 const MAX_MESSAGES_PER_CHAT = 120;
 

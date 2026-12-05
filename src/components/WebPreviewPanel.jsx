@@ -1,3 +1,4 @@
+import { openWebPreview } from '../services/webPreview';
 import { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { RotateCw, ExternalLink, Globe, Terminal, Trash2, X } from 'lucide-react';
@@ -5,7 +6,7 @@ import './WebPreviewPanel.css';
 
 export default function WebPreviewPanel({ onClose }) {
   const { state } = useApp();
-  const { files, code, activeFileId } = state;
+  const { files, activeFileId } = state;
 
   const [logs, setLogs] = useState([]);
   const [iframeKey, setIframeKey] = useState(0);
@@ -98,12 +99,13 @@ export default function WebPreviewPanel({ onClose }) {
   // Listen for console logs from iframe
   useEffect(() => {
     const handleMessage = (e) => {
-      if (e.data && e.data.type === 'FULLCODE_WEB_LOG') {
+      if (e.source === iframeRef.current?.contentWindow && e.data?.type === 'FULLCODE_WEB_LOG'
+          && ['log', 'warn', 'error'].includes(e.data.level) && typeof e.data.message === 'string') {
         setLogs((prev) => [
-          ...prev,
+          ...prev.slice(-199),
           {
             level: e.data.level,
-            message: e.data.message,
+            message: e.data.message.slice(0, 8192),
             timestamp: Date.now(),
           },
         ]);
@@ -120,9 +122,11 @@ export default function WebPreviewPanel({ onClose }) {
   };
 
   const handleOpenNewTab = () => {
-    const blob = new Blob([srcDoc], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank');
+    try {
+      openWebPreview(srcDoc);
+    } catch (error) {
+      setLogs((prev) => [...prev.slice(-199), { level: 'error', message: error.message, timestamp: Date.now() }]);
+    }
   };
 
   return (
@@ -153,7 +157,7 @@ export default function WebPreviewPanel({ onClose }) {
           ref={iframeRef}
           srcDoc={srcDoc}
           title="Web Sandbox Live Preview"
-          sandbox="allow-scripts allow-modals allow-forms allow-same-origin allow-popups"
+          sandbox="allow-scripts allow-modals allow-forms"
           className="web-preview-iframe"
         />
       </div>

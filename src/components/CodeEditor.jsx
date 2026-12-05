@@ -4,7 +4,9 @@ import { useApp } from '../context/AppContext';
 import { registerSnippets, recordVariablesFromCode } from '../services/snippets';
 import { validateCodeSyntax } from '../services/syntaxValidatorService';
 import { getInlineCompletion } from '../services/aiService';
-import { AlertCircle, Plus, Folder, RotateCcw } from 'lucide-react';
+import { computeDiffHunks, applyHunkToText } from '../services/diffService';
+import { registerCrossFileProviders, updateIntelliSenseWorkspace } from '../services/crossFileIntelliSense';
+import { AlertCircle, Plus, Folder, RotateCcw, Check, X, GitCompare, ChevronUp, ChevronDown } from 'lucide-react';
 import LanguageIcon from './LanguageIcon';
 import FileTabs from './FileTabs';
 import JupyterNotebookEditor from './JupyterNotebookEditor';
@@ -88,10 +90,19 @@ export default function CodeEditor() {
     detectedLanguage?.id === 710
   );
   const [liveErrors, setLiveErrors] = useState([]);
+  const [diffHunks, setDiffHunks] = useState([]);
+  const [activeHunkIdx, setActiveHunkIdx] = useState(0);
+  const [diffSource, setDiffSource] = useState('Lucia AI');
+  const [proposedFullCode, setProposedFullCode] = useState('');
+  const [breakpoints, setBreakpoints] = useState(() => new Set());
   const editorRef = useRef(null);
   const monacoRef = useRef(null);
   const decorationsRef = useRef([]);
   const visualizerDecorationsRef = useRef([]);
+  const diffDecorationsRef = useRef([]);
+  const diffViewZonesRef = useRef([]);
+  const breakpointDecorationsRef = useRef([]);
+  const debugLineDecorationsRef = useRef([]);
   const isInternalChangeRef = useRef(false);
   const configRef = useRef(config);
   configRef.current = config;
@@ -372,6 +383,9 @@ export default function CodeEditor() {
       snippetsRegistered = true;
     }
 
+    // Register cross-file Jump-to-Definition, Rename Symbol & workspace autocomplete
+    registerCrossFileProviders(monaco);
+
     // Register all custom themes
     registerCustomThemes(monaco);
 
@@ -387,11 +401,33 @@ export default function CodeEditor() {
     // Force typography on mount
     const fs = Number(config?.fontSize) || 16;
     const ff = config?.fontFamily || "'JetBrains Mono', monospace";
-    editor.updateOptions({ fontSize: fs, fontFamily: ff });
+    editor.updateOptions({ fontSize: fs, fontFamily: ff, glyphMargin: true });
     editor.layout();
     if (monaco.editor?.remeasureFonts) {
       monaco.editor.remeasureFonts();
     }
+
+    // Toggle breakpoints when clicking the gutter / glyph margin
+    editor.onMouseDown((e) => {
+      if (
+        e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN ||
+        e.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS
+      ) {
+        const line = e.target.position?.lineNumber;
+        if (!line) return;
+        setBreakpoints((prev) => {
+          const next = new Set(prev);
+          if (next.has(line)) next.delete(line);
+          else next.add(line);
+          window.dispatchEvent(
+            new CustomEvent('fullcode-breakpoints-changed', {
+              detail: { fileId: lastActiveFileIdRef.current, lines: Array.from(next).sort((a, b) => a - b) },
+            })
+          );
+          return next;
+        });
+      }
+    });
 
     // Keybindings: Cmd+Enter or Ctrl+Enter to Run
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
@@ -823,6 +859,212 @@ export default function CodeEditor() {
     return () => window.removeEventListener('fullcode-visualizer-step', handleVisualizerStep);
   }, []);
 
+  // Render Breakpoint glyph decorations whenever breakpoints change
+  useEffect(() => {
+    const monaco = monacoRef.current || window.monaco;
+    if (!editorRef.current || !monaco) return;
+    const decs = Array.from(breakpoints).map((line) => ({
+      range: new monaco.Range(line, 1, line, 1),
+      options: {
+        isWholeLine: false,
+        glyphMarginClassName: 'editor-breakpoint-glyph',
+        glyphMarginHoverMessage: { value: `Breakpoint at line ${line} (click to remove)` },
+      },
+    }));
+    breakpointDecorationsRef.current = editorRef.current.deltaDecorations(
+      breakpointDecorationsRef.current,
+      decs
+    );
+  }, [breakpoints, state.activeFileId]);
+
+  // Highlight paused debugger line
+  useEffect(() => {
+    const handleDebugLine = (e) => {
+      const line = Number(e.detail?.line);
+      const monaco = monacoRef.current || window.monaco;
+      if (!editorRef.current || !monaco) return;
+      if (line > 0) {
+        debugLineDecorationsRef.current = editorRef.current.deltaDecorations(
+          debugLineDecorationsRef.current,
+          [
+            {
+              range: new monaco.Range(line, 1, line, 1),
+              options: {
+                isWholeLine: true,
+                className: 'editor-debug-paused-line',
+                overviewRuler: { color: '#eab308', position: monaco.editor.OverviewRulerLane.Full },
+              },
+            },
+          ]
+        );
+        editorRef.current.revealLineInCenter(line);
+      } else {
+        debugLineDecorationsRef.current = editorRef.current.deltaDecorations(
+          debugLineDecorationsRef.current,
+          []
+        );
+      }
+    };
+    window.addEventListener('fullcode-debug-paused-line', handleDebugLine);
+    return () => window.removeEventListener('fullcode-debug-paused-line', handleDebugLine);
+  }, []);
+
+  // Keep cross-file IntelliSense index synced & handle Jump-to-Definition across files
+  useEffect(() => {
+    updateIntelliSenseWorkspace(state.files, activeFile);
+  }, [state.files, activeFile]);
+
+  useEffect(() => {
+    const handleOpenAtLine = (e) => {
+      const { fileId, line, column } = e.detail || {};
+      if (fileId) {
+        handleSelectFile?.(fileId);
+        setTimeout(() => {
+          if (editorRef.current && line) {
+            editorRef.current.revealLineInCenter(Number(line));
+            editorRef.current.setPosition({ lineNumber: Number(line), column: Number(column) || 1 });
+            editorRef.current.focus();
+          }
+        }, 80);
+      }
+    };
+    window.addEventListener('fullcode-open-file-at-line', handleOpenAtLine);
+    return () => window.removeEventListener('fullcode-open-file-at-line', handleOpenAtLine);
+  }, [handleSelectFile]);
+
+  // Inline Diff Apply ("Accept / Reject" Hunks) listener and renderer
+  const clearInlineDiffOverlay = useCallback(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    diffDecorationsRef.current = editor.deltaDecorations(diffDecorationsRef.current, []);
+    if (diffViewZonesRef.current.length > 0) {
+      editor.changeViewZones((accessor) => {
+        for (const zid of diffViewZonesRef.current) accessor.removeZone(zid);
+      });
+      diffViewZonesRef.current = [];
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleProposeDiff = (e) => {
+      const proposed = String(e.detail?.code || '');
+      if (!proposed.trim() || !editorRef.current) return;
+      const current = editorRef.current.getValue();
+      const hunks = computeDiffHunks(current, proposed);
+      if (hunks.length === 0) return;
+      setDiffSource(e.detail?.source || 'Lucia AI');
+      setProposedFullCode(proposed);
+      setDiffHunks(hunks);
+      setActiveHunkIdx(0);
+      editorRef.current.revealLineInCenter(hunks[0].startLine || 1);
+    };
+    window.addEventListener('fullcode-propose-diff', handleProposeDiff);
+    return () => window.removeEventListener('fullcode-propose-diff', handleProposeDiff);
+  }, []);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current || window.monaco;
+    if (!editor || !monaco) return;
+
+    clearInlineDiffOverlay();
+    if (diffHunks.length === 0) return;
+
+    const decs = [];
+    const zoneSpecs = [];
+
+    diffHunks.forEach((hunk) => {
+      if (hunk.removedLines.length > 0) {
+        decs.push({
+          range: new monaco.Range(hunk.startLine, 1, hunk.endLine, 1),
+          options: {
+            isWholeLine: true,
+            className: 'inline-diff-remove-line',
+            overviewRuler: { color: '#f85149', position: monaco.editor.OverviewRulerLane.Left },
+          },
+        });
+      } else {
+        decs.push({
+          range: new monaco.Range(Math.max(1, hunk.startLine), 1, Math.max(1, hunk.startLine), 1),
+          options: {
+            isWholeLine: true,
+            className: 'inline-diff-add-anchor',
+            overviewRuler: { color: '#3fb950', position: monaco.editor.OverviewRulerLane.Left },
+          },
+        });
+      }
+
+      if (hunk.addedLines.length > 0) {
+        zoneSpecs.push({
+          afterLineNumber: hunk.removedLines.length > 0 ? hunk.endLine : Math.max(0, hunk.startLine),
+          lines: hunk.addedLines,
+        });
+      }
+    });
+
+    diffDecorationsRef.current = editor.deltaDecorations([], decs);
+
+    if (zoneSpecs.length > 0) {
+      editor.changeViewZones((accessor) => {
+        const createdIds = [];
+        for (const spec of zoneSpecs) {
+          const domNode = document.createElement('div');
+          domNode.className = 'inline-diff-view-zone';
+          domNode.textContent = spec.lines.map((l) => `+ ${l}`).join('\n');
+          const id = accessor.addZone({
+            afterLineNumber: spec.afterLineNumber,
+            heightInLines: spec.lines.length,
+            domNode,
+          });
+          createdIds.push(id);
+        }
+        diffViewZonesRef.current = createdIds;
+      });
+    }
+
+    return () => clearInlineDiffOverlay();
+  }, [diffHunks, clearInlineDiffOverlay]);
+
+  const applyCodeUpdateFromDiff = useCallback(
+    (nextCode) => {
+      if (!editorRef.current) return;
+      isInternalChangeRef.current = true;
+      editorRef.current.setValue(nextCode);
+      dispatch({ type: 'SET_CODE', payload: nextCode });
+      handleCodeChange?.(nextCode);
+    },
+    [dispatch, handleCodeChange]
+  );
+
+  const handleAcceptHunk = (idx) => {
+    const hunk = diffHunks[idx];
+    if (!hunk || !editorRef.current) return;
+    const current = editorRef.current.getValue();
+    const updated = applyHunkToText(current, hunk);
+    applyCodeUpdateFromDiff(updated);
+    const remaining = computeDiffHunks(updated, proposedFullCode);
+    setDiffHunks(remaining);
+    setActiveHunkIdx((prev) => Math.min(prev, Math.max(0, remaining.length - 1)));
+  };
+
+  const handleRejectHunk = (idx) => {
+    const remaining = diffHunks.filter((_, i) => i !== idx);
+    setDiffHunks(remaining);
+    setActiveHunkIdx((prev) => Math.min(prev, Math.max(0, remaining.length - 1)));
+  };
+
+  const handleAcceptAllHunks = () => {
+    if (!proposedFullCode) return;
+    applyCodeUpdateFromDiff(proposedFullCode);
+    setDiffHunks([]);
+    setProposedFullCode('');
+  };
+
+  const handleRejectAllHunks = () => {
+    setDiffHunks([]);
+    setProposedFullCode('');
+  };
+
   const handleEditorChange = (value) => {
     const newCode = value || '';
     isInternalChangeRef.current = true;
@@ -1003,6 +1245,62 @@ export default function CodeEditor() {
                 </div>
               }
             />
+
+            {/* Inline Diff Accept/Reject Hunks Bar */}
+            {diffHunks.length > 0 && (
+              <div className="inline-diff-toolbar" role="region" aria-label="Inline diff controls">
+                <GitCompare size={14} color="#4cd7f6" />
+                <span className="inline-diff-badge">
+                  {diffSource} Diff ({activeHunkIdx + 1}/{diffHunks.length})
+                </span>
+                <button
+                  type="button"
+                  className="inline-diff-btn"
+                  onClick={() => {
+                    const nextIdx = (activeHunkIdx - 1 + diffHunks.length) % diffHunks.length;
+                    setActiveHunkIdx(nextIdx);
+                    editorRef.current?.revealLineInCenter(diffHunks[nextIdx].startLine || 1);
+                  }}
+                  title="Previous hunk"
+                >
+                  <ChevronUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="inline-diff-btn"
+                  onClick={() => {
+                    const nextIdx = (activeHunkIdx + 1) % diffHunks.length;
+                    setActiveHunkIdx(nextIdx);
+                    editorRef.current?.revealLineInCenter(diffHunks[nextIdx].startLine || 1);
+                  }}
+                  title="Next hunk"
+                >
+                  <ChevronDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="inline-diff-btn accept"
+                  onClick={() => handleAcceptHunk(activeHunkIdx)}
+                >
+                  <Check size={13} />
+                  <span>Accept Hunk</span>
+                </button>
+                <button
+                  type="button"
+                  className="inline-diff-btn reject"
+                  onClick={() => handleRejectHunk(activeHunkIdx)}
+                >
+                  <X size={13} />
+                  <span>Reject Hunk</span>
+                </button>
+                <button type="button" className="inline-diff-btn accept" onClick={handleAcceptAllHunks}>
+                  Accept All
+                </button>
+                <button type="button" className="inline-diff-btn reject" onClick={handleRejectAllHunks}>
+                  Reject All
+                </button>
+              </div>
+            )}
 
             {/* Floating Problems & Error Jumper Pill */}
             {liveErrors.length > 0 && (

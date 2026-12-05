@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
+import { CLIENT_ID, getRoomInviteUrl } from '../services/liveShareService';
 import {
   MessageSquare,
   Send,
@@ -62,6 +63,7 @@ export default function LiveRoomChatDrawer() {
   } = useApp();
 
   const {
+    roomConnection,
     roomChatMessages,
     roomTypingUsers,
     roomChatDrawerOpen,
@@ -74,6 +76,9 @@ export default function LiveRoomChatDrawer() {
   // Display mode: 'normal' | 'pip' | 'fullscreen'
   const [viewMode, setViewMode] = useState('normal');
   const [inputMessage, setInputMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const connected = roomConnection === 'connected';
   const [includeSnippet, setIncludeSnippet] = useState(false);
   const [copiedSnippetId, setCopiedSnippetId] = useState(null);
   const [showSearch, setShowSearch] = useState(false);
@@ -89,16 +94,25 @@ export default function LiveRoomChatDrawer() {
 
   const messagesEndRef = useRef(null);
   const typingTimerRef = useRef(null);
+  const typingSentAt = useRef(0);
   const drawerRef = useRef(null);
   const prevMsgCountRef = useRef(roomChatMessages.length);
 
   const activeFile = files.find((f) => f.id === activeFileId) || files[0];
 
+  useEffect(() => {
+    setInputMessage('');
+    setSendError('');
+    setIncludeSnippet(false);
+    typingSentAt.current = 0;
+    return () => clearTimeout(typingTimerRef.current);
+  }, [collabRoomId]);
+
   // Play chime on incoming remote message
   useEffect(() => {
     if (roomChatMessages.length > prevMsgCountRef.current) {
       const lastMsg = roomChatMessages[roomChatMessages.length - 1];
-      const isSelf = lastMsg?.senderClientId === activeUser?.id || lastMsg?.sender?.username === activeUser?.username;
+      const isSelf = lastMsg?.senderClientId === CLIENT_ID;
       if (!isSelf && soundEnabled) {
         playChatChime();
       }
@@ -191,20 +205,30 @@ export default function LiveRoomChatDrawer() {
     const val = e.target.value;
     setInputMessage(val);
 
-    handleSendRoomTyping(true);
-    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    const now = Date.now();
+    if (val.trim() && now - typingSentAt.current >= 1800) {
+      typingSentAt.current = now;
+      handleSendRoomTyping(true);
+    }
+    clearTimeout(typingTimerRef.current);
+    if (!val.trim()) {
+      typingSentAt.current = 0;
+      handleSendRoomTyping(false);
+      return;
+    }
     typingTimerRef.current = setTimeout(() => {
+      typingSentAt.current = 0;
       handleSendRoomTyping(false);
     }, 1500);
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     if (e) e.preventDefault();
     const cleanText = inputMessage.trim();
-    if (!cleanText && !includeSnippet) return;
+    if (!connected || sending || (!cleanText && !includeSnippet)) return;
 
     let snippetData = null;
-    if (includeSnippet && activeFile) {
+    if (includeSnippet && activeFile && !activeFile.isLocked) {
       snippetData = {
         fileName: activeFile.name,
         code: activeFile.content.slice(0, 1500),
@@ -212,16 +236,29 @@ export default function LiveRoomChatDrawer() {
       };
     }
 
-    handleSendRoomChatMessage(cleanText, snippetData);
-    setInputMessage('');
-    setIncludeSnippet(false);
-    setShowEmojiPicker(false);
-    handleSendRoomTyping(false);
+    setSendError('');
+    setSending(true);
+    try {
+      await handleSendRoomChatMessage(cleanText, snippetData);
+      setInputMessage('');
+      setIncludeSnippet(false);
+      setShowEmojiPicker(false);
+      handleSendRoomTyping(false);
+    } catch (error) {
+      setSendError(error.message);
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleSendReaction = (emoji) => {
-    handleSendRoomChatMessage(emoji, null);
-    setShowEmojiPicker(false);
+  const handleSendReaction = async (emoji) => {
+    try {
+      await handleSendRoomChatMessage(emoji, null);
+      setSendError('');
+      setShowEmojiPicker(false);
+    } catch (error) {
+      setSendError(error.message);
+    }
   };
 
   const handleCopyCode = (snippet, id) => {
@@ -293,12 +330,22 @@ export default function LiveRoomChatDrawer() {
               <div className="header-room-info">
                 <h4>Room Chat</h4>
                 <span className="chat-header-subtitle">
-                  {collabRoomId} • {collabPeers.length + 1} online
+                  {collabRoomId} · {connected ? `${collabPeers.length + 1} online` :
+                    roomConnection === 'ended' ? 'Room ended' : 'Reconnecting…'}
                 </span>
               </div>
             </div>
 
             <div className="chat-header-actions">
+              <button type="button" className="btn-chat-header-icon" title="Copy room invite link"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(getRoomInviteUrl(collabRoomId));
+                    showToast('Room invite copied.');
+                  } catch {
+                    setSendError('Could not copy the room invite.');
+                  }
+                }}><Copy size={13} /></button>
               {/* Sound Toggle */}
               <button
                 type="button"
@@ -400,7 +447,7 @@ export default function LiveRoomChatDrawer() {
                       {activeUser?.avatarInitials || 'ME'}
                     </div>
                     <div className="p-meta">
-                      <span className="p-name">{activeUser?.username || 'You'} (Host)</span>
+                      <span className="p-name">{activeUser?.username || 'You'}</span>
                       <span className="p-status">Online</span>
                     </div>
                   </div>
@@ -432,11 +479,11 @@ export default function LiveRoomChatDrawer() {
                 <div className="chat-empty-state">
                   <MessageSquare size={viewMode === 'pip' ? 24 : 32} className="chat-empty-icon" />
                   <p>Welcome to Room {collabRoomId}!</p>
-                  <span>Real-time peer chat with draggable window and picture-in-picture mode.</span>
+                  <span>Copy the invite link to bring someone into the conversation.</span>
                 </div>
               ) : (
                 displayMessages.map((msg, index) => {
-                  const isSelf = msg.senderClientId === activeUser?.id || msg.sender?.username === activeUser?.username;
+                  const isSelf = msg.senderClientId === CLIENT_ID;
                   const senderName = msg.sender?.username || 'Collaborator';
                   const senderInitials = msg.sender?.avatarInitials || 'CB';
                   const senderColor = msg.sender?.avatarColor || 'var(--accent-cyan)';
@@ -518,6 +565,7 @@ export default function LiveRoomChatDrawer() {
                   key={emoji}
                   type="button"
                   className="quick-reaction-btn"
+                  disabled={!connected || sending}
                   onClick={() => handleSendReaction(emoji)}
                   title={`Send ${emoji}`}
                 >
@@ -545,10 +593,12 @@ export default function LiveRoomChatDrawer() {
           )}
 
           {/* Input Footer Form */}
+          {sendError && <p className="chat-send-error" role="alert">{sendError}</p>}
           <form onSubmit={handleSendMessage} className="chat-input-form">
             <button
               type="button"
               className={`btn-attach-code ${includeSnippet ? 'active' : ''}`}
+              disabled={!activeFile || activeFile.isLocked || sending}
               onClick={() => setIncludeSnippet(!includeSnippet)}
               title={includeSnippet ? 'Detach code snippet' : 'Attach active editor code snippet'}
             >
@@ -558,6 +608,8 @@ export default function LiveRoomChatDrawer() {
             <input
               type="text"
               value={inputMessage}
+              maxLength={4000}
+              readOnly={sending}
               onChange={handleInputChange}
               placeholder={
                 viewMode === 'pip'
@@ -571,7 +623,7 @@ export default function LiveRoomChatDrawer() {
 
             <button
               type="submit"
-              disabled={!inputMessage.trim() && !includeSnippet}
+              disabled={!connected || sending || (!inputMessage.trim() && !includeSnippet)}
               className="btn-send-chat"
               title="Send message"
             >

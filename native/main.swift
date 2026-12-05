@@ -23,7 +23,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     var serverProcess: Process?
     var startedServerMyself = false
 
-    let appUrlString = "http://127.0.0.1:5001"
+    let appUrlString = "http://127.0.0.1:5002"
     var isCompiling = false
     var currentFileName = "main.py"
     var currentLanguage = "Python"
@@ -356,9 +356,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         } else {
             env["PATH"] = pathsToAdd
         }
-        env["PORT"] = "5001"
+        env["PORT"] = "5002"
         env["NODE_ENV"] = "production"
+        env["FULLCODE_RUNTIME"] = "desktop"
         env["SERVE_STATIC"] = "1"
+        env["FULLCODE_STATIC_DIR"] = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/dist").path
         proc.environment = env
 
         do {
