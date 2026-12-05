@@ -68,6 +68,11 @@
   background: var(--bg-primary) !important;
 }
 
+.monaco-editor .suggest-widget {
+  z-index: 999 !important;
+  max-width: min(420px, 85vw) !important;
+}
+
 
 
 /* Floating Problems / Error Jumper Pill */

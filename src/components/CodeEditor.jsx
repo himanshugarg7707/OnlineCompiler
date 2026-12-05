@@ -757,7 +757,8 @@ export default function CodeEditor() {
       indentation: true,
     },
     // ── Autocomplete: Enter applies suggestions ──
-    fixedOverflowWidgets: true,
+    // Keep suggest widget inside editor coordinates so backdrop-filter glass containers never offset it
+    fixedOverflowWidgets: false,
     suggestOnTriggerCharacters: config.suggestionsWhileTyping !== false,
     // Enter applies suggestions instead of Tab
     acceptSuggestionOnEnter: 'on',

@@ -373,7 +373,7 @@ export function getMonacoEditorOptions(config, isCell = false) {
     formatOnType: true,
     formatOnPaste: true,
     // Autocomplete & suggestions model: Enter applies suggestions
-    fixedOverflowWidgets: true,
+    fixedOverflowWidgets: false,
     suggestOnTriggerCharacters: true,
     acceptSuggestionOnEnter: 'on',
     tabCompletion: 'off',
