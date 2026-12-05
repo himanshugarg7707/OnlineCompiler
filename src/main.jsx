@@ -7,26 +7,6 @@ import { initializeWorkspaceScope, workspaceKey } from './services/workspaceScop
 
 document.title = 'Full Code — Online Compiler & IDE';
 
-// Show auto-hiding scrollbars briefly whenever any container scrolls
-if (typeof window !== 'undefined') {
-  const scrollTimers = new WeakMap();
-  window.addEventListener(
-    'scroll',
-    (e) => {
-      const target = e.target;
-      if (!(target instanceof Element)) return;
-      target.classList.add('is-scrolling');
-      const prev = scrollTimers.get(target);
-      if (prev) clearTimeout(prev);
-      scrollTimers.set(
-        target,
-        setTimeout(() => target.classList.remove('is-scrolling'), 900)
-      );
-    },
-    true
-  );
-}
-
 async function openWorkspace() {
   const root = document.getElementById('root');
   const previousProfile = getActiveUser();

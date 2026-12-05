@@ -387,30 +387,22 @@ html, body {
   position: relative;
 }
 
-/* ─── Auto-Hiding macOS-Style Scrollbar (Ultra-thin ~2px, very transparent) ─ */
+/* ─── Hidden Scrollbars (Scrolling remains active via trackpad/wheel) ─── */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
 ::-webkit-scrollbar {
-  width: 2px;
-  height: 2px;
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
+::-webkit-scrollbar-track,
 ::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: var(--radius-full);
-  transition: background 0.2s ease;
-}
-
-*:hover::-webkit-scrollbar-thumb,
-*.is-scrolling::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.16);
-}
-
-*:hover::-webkit-scrollbar-thumb:hover,
-*.is-scrolling::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.32);
+  background: transparent !important;
+  display: none !important;
 }
 
 /* ─── Buttons ──────────────────────────────────────────────────────────── */
