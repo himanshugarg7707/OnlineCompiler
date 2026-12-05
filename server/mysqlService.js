@@ -1,7 +1,20 @@
 import mysql from 'mysql2/promise';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+const MYSQL_CONFIG_FILE = path.join(os.homedir(), '.fullcode', 'mysql-config.json');
 
 let pool;
-let runtimeMySqlConfig = null;
+let runtimeMySqlConfig = (() => {
+  try {
+    if (fs.existsSync(MYSQL_CONFIG_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MYSQL_CONFIG_FILE, 'utf8'));
+      if (parsed && parsed.user) return parsed;
+    }
+  } catch {}
+  return null;
+})();
 
 export function isLocalMySqlConfigured() {
   return Boolean(runtimeMySqlConfig?.user || process.env.MYSQL_USER);
@@ -15,6 +28,10 @@ export function configureLocalMySql(cfg = {}) {
     password: cfg.password !== undefined ? cfg.password : (process.env.MYSQL_PASSWORD || ''),
     database: cfg.database || process.env.MYSQL_DATABASE || 'hr',
   };
+  try {
+    fs.mkdirSync(path.dirname(MYSQL_CONFIG_FILE), { recursive: true });
+    fs.writeFileSync(MYSQL_CONFIG_FILE, JSON.stringify(runtimeMySqlConfig, null, 2), 'utf8');
+  } catch {}
   if (pool) {
     pool.end().catch(() => {});
     pool = null;

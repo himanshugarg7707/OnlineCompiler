@@ -307,6 +307,87 @@ function validateJavaCpp(code, langId) {
   return errors;
 }
 
+function validateSQL(code) {
+  const errors = [...checkBracketMatching(code)];
+  const lines = code.split('\n');
+  const MYSQL_BUILTINS = new Set(['sum', 'count', 'avg', 'min', 'max', 'now', 'date', 'time', 'user', 'database', 'values', 'order', 'group', 'select', 'table']);
+
+  let beginDepth = 0;
+  let hasCreateRoutine = false;
+  let hasDelimiter = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('--') || trimmed.startsWith('#')) continue;
+
+    if (/^delimiter\s+\S+/i.test(trimmed)) {
+      hasDelimiter = true;
+      continue;
+    }
+
+    const createMatch = trimmed.match(/^\bcreate\s+(?:or\s+replace\s+)?(?:procedure|function)\s+([a-zA-Z_]\w*)\s*\(/i);
+    if (createMatch) {
+      hasCreateRoutine = true;
+      const procName = createMatch[1].toLowerCase();
+      if (MYSQL_BUILTINS.has(procName)) {
+        const col = raw.toLowerCase().indexOf(procName) + 1;
+        errors.push({
+          startLineNumber: i + 1,
+          startColumn: Math.max(1, col),
+          endLineNumber: i + 1,
+          endColumn: Math.max(2, col + procName.length),
+          message: `"${createMatch[1]}" is a MySQL built-in/reserved keyword. Rename it (e.g. calc_${procName}) or wrap in backticks \`${createMatch[1]}\`.`,
+          severity: 8,
+        });
+      }
+    }
+
+    if (/\bbegin\b/i.test(trimmed) && !/\bbegin\s+transaction\b/i.test(trimmed)) {
+      beginDepth += 1;
+    }
+
+    if (/^\bend\b(?:\s*(?:if|loop|while|repeat|case))?\s*(?:;|\/\/|\$\$)?$/i.test(trimmed)) {
+      if (beginDepth === 0) {
+        errors.push({
+          startLineNumber: i + 1,
+          startColumn: 1,
+          endLineNumber: i + 1,
+          endColumn: raw.length + 1,
+          message: `Unexpected END without a matching BEGIN (remove duplicate END).`,
+          severity: 8,
+        });
+      } else {
+        beginDepth -= 1;
+      }
+    }
+  }
+
+  if (beginDepth > 0) {
+    errors.push({
+      startLineNumber: lines.length,
+      startColumn: 1,
+      endLineNumber: lines.length,
+      endColumn: (lines[lines.length - 1] || '').length + 1,
+      message: `Unclosed BEGIN block: missing ${beginDepth} END statement(s).`,
+      severity: 8,
+    });
+  }
+
+  if (hasCreateRoutine && !hasDelimiter) {
+    errors.push({
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 1,
+      endColumn: (lines[0] || '').length + 1,
+      message: `Tip: Wrap MySQL stored procedures with DELIMITER // ... END // DELIMITER ;`,
+      severity: 4,
+    });
+  }
+
+  return errors;
+}
+
 /**
  * Main validator entry point
  * @param {string} code 
@@ -317,6 +398,10 @@ export function validateCodeSyntax(code, languageIdOrName) {
   if (!code || typeof code !== 'string') return [];
 
   const lang = String(languageIdOrName).toLowerCase();
+
+  if (lang.includes('sql')) {
+    return validateSQL(code);
+  }
 
   if (lang.includes('json')) {
     return validateJSON(code);
