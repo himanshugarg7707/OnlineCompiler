@@ -798,7 +798,8 @@ body.liquid-glass-ui {
 .liquid-glass-ui .settings-sidebar,
 .liquid-glass-ui .code-editor-container,
 .liquid-glass-ui .output-panel,
-.liquid-glass-ui .settings-content-area {
+.liquid-glass-ui .settings-content-area,
+.liquid-glass-ui .practice-container {
   background: rgba(16, 22, 38, 0.5) !important;
   backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
   -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
@@ -808,28 +809,144 @@ body.liquid-glass-ui {
   overflow: hidden;
 }
 
+/* Collapsed Left Activity Rail — Floating Apple Dock */
+.liquid-glass-ui .explorer-collapsed-rail {
+  width: 52px !important;
+  min-width: 52px !important;
+  padding: 6px 0 !important;
+  background: rgba(16, 22, 38, 0.54) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 36px rgba(0, 0, 0, 0.38) !important;
+  overflow: hidden;
+}
+
+.liquid-glass-ui .rail-item-btn {
+  width: 38px !important;
+  height: 38px !important;
+  margin: 2px auto !important;
+  border-radius: 12px !important;
+  transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+
+.liquid-glass-ui .rail-item-btn:hover,
+.liquid-glass-ui .rail-item-btn.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.25) !important;
+  color: var(--liquid-primary, #7dd3fc) !important;
+}
+
+.liquid-glass-ui .rail-bottom-group {
+  border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  padding-top: 6px !important;
+}
+
 .liquid-glass-ui .file-explorer,
 .liquid-glass-ui .file-explorer-sidebar,
 .liquid-glass-ui .editor-wrapper,
 .liquid-glass-ui .monaco-editor,
 .liquid-glass-ui .monaco-editor .margin,
-.liquid-glass-ui .monaco-editor-background {
+.liquid-glass-ui .monaco-editor-background,
+.liquid-glass-ui .monaco-editor .minimap {
   background: transparent !important;
 }
 
+/* Transparent Floating Resizer Gaps */
 .liquid-glass-ui .horizontal-resizer,
-.liquid-glass-ui .vertical-resizer {
+.liquid-glass-ui .vertical-resizer,
+.liquid-glass-ui .collapsed-rail-slider {
   background: transparent !important;
-  border-color: transparent !important;
+  border: none !important;
+}
+
+.liquid-glass-ui .horizontal-resizer:hover,
+.liquid-glass-ui .vertical-resizer:hover,
+.liquid-glass-ui .collapsed-rail-slider:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-radius: 999px !important;
+}
+
+.liquid-glass-ui .btn-quick-collapse-slider {
+  background: rgba(24, 34, 58, 0.72) !important;
+  backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* Floating Glass File Tabs Bar */
+.liquid-glass-ui .file-tabs-bar {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+  padding: 4px 8px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+  gap: 6px !important;
+}
+
+.liquid-glass-ui .file-tabs-scroll {
+  gap: 6px !important;
+}
+
+.liquid-glass-ui .file-tab {
+  height: 30px !important;
+  border-radius: 11px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  padding: 0 10px !important;
+}
+
+.liquid-glass-ui .file-tab:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+
+.liquid-glass-ui .file-tab.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.22) !important;
+}
+
+.liquid-glass-ui .tabs-scroll-btn,
+.liquid-glass-ui .btn-add-tab,
+.liquid-glass-ui .btn-new-file-tab {
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Output Panel Glass Tab Strip */
+.liquid-glass-ui .output-tabs {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+  padding: 4px 10px !important;
+  height: 42px !important;
+  min-height: 42px !important;
+}
+
+.liquid-glass-ui .output-tab-btn {
+  border-radius: 10px !important;
+  padding: 5px 10px !important;
+}
+
+.liquid-glass-ui .output-tab-btn.active {
+  background: rgba(255, 255, 255, 0.13) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
 }
 
 .liquid-glass-ui .settings-nav-item,
-.liquid-glass-ui .file-tab,
-.liquid-glass-ui .output-tab-btn,
 .liquid-glass-ui .btn-run,
 .liquid-glass-ui .theme-card-option {
   border-radius: 14px !important;
   transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+
+.liquid-glass-ui .btn-run,
+.liquid-glass-ui .header-ai-btn,
+.liquid-glass-ui .status-git-branch {
+  border-radius: 999px !important;
 }
 
 .liquid-glass-ui .theme-card-option,
