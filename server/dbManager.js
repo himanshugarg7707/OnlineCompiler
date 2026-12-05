@@ -99,7 +99,9 @@ class NodeSqliteAdapter {
 const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 const DB_DIR = isServerless
   ? path.join(os.tmpdir(), 'fullcode_databases')
-  : path.join(__dirname, 'data', 'databases');
+  : process.env.FULLCODE_DATA_DIR
+    ? path.join(process.env.FULLCODE_DATA_DIR, 'databases')
+    : path.join(os.homedir(), '.fullcode', 'databases');
 
 // Ensure directory exists
 try {

@@ -38,14 +38,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         if !activeWorkspacePath.isEmpty {
             return activeWorkspacePath
         }
-        if let dir = Bundle.main.object(forInfoDictionaryKey: "PROJECT_DIR") as? String, !dir.isEmpty {
-            return dir
-        }
-        let bundlePath = Bundle.main.bundleURL.path
-        if bundlePath.contains("/native/") {
-            return URL(fileURLWithPath: bundlePath).deletingLastPathComponent().deletingLastPathComponent().path
-        }
-        return "/Users/himanshugarg/Documents/Work/CU/OnlineCompiler"
+        let defaultWs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/FullCodeWorkspace").path
+        try? FileManager.default.createDirectory(atPath: defaultWs, withIntermediateDirectories: true)
+        return defaultWs
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -337,17 +332,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
     private func startBackgroundServer(completion: @escaping () -> Void) {
         self.startedServerMyself = true
-        let projDir = self.projectDirectory
+        let appSupportDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/FullCode").path
+        try? FileManager.default.createDirectory(atPath: appSupportDir, withIntermediateDirectories: true)
 
-        // Prefer project server script, fallback to bundled server in Contents/Resources/server
-        let bundledServer = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/server/index.js").path
-        let serverScript = FileManager.default.fileExists(atPath: "\(projDir)/server/index.js")
-            ? "\(projDir)/server/index.js"
-            : bundledServer
+        // Run the self-contained server bundled inside FullCode.app (never inside the website folder)
+        let serverScript = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/server/index.js").path
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        proc.arguments = ["-l", "-c", "cd '\(projDir)' && node '\(serverScript)'"]
+        proc.arguments = ["-l", "-c", "cd '\(appSupportDir)' && node '\(serverScript)'"]
 
         var env = ProcessInfo.processInfo.environment
         let pathsToAdd = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.nvm/versions/node/$(ls $HOME/.nvm/versions/node 2>/dev/null | tail -n 1)/bin"
@@ -359,6 +353,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         env["PORT"] = "5002"
         env["NODE_ENV"] = "production"
         env["FULLCODE_RUNTIME"] = "desktop"
+        env["FULLCODE_DATA_DIR"] = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".fullcode").path
         env["SERVE_STATIC"] = "1"
         env["FULLCODE_STATIC_DIR"] = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/dist").path
         proc.environment = env

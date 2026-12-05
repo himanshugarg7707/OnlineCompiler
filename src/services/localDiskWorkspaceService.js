@@ -9,7 +9,7 @@
  */
 
 import { getWorkspaceOwnerId } from './workspaceScope';
-import { isLocalEnvironment } from './judge0Service';
+import { isNativeDesktopApp } from './judge0Service';
 
 const ACTIVE_LOCAL_FOLDER_KEY = 'fullcode_active_local_folder_v1';
 
@@ -24,7 +24,7 @@ try {
  * Check if the active session is running on local machine and should use local disk storage
  */
 export function isLocalDiskStorageActive() {
-  return isLocalEnvironment() && !getWorkspaceOwnerId();
+  return isNativeDesktopApp() && !getWorkspaceOwnerId();
 }
 
 /**
@@ -54,7 +54,7 @@ export function setActiveLocalFolderPath(folderPath) {
  * Fetch the active workspace directly from the local computer filesystem
  */
 export async function fetchLocalDiskWorkspace(customPath = null) {
-  if (!isLocalEnvironment()) return null;
+  if (!isNativeDesktopApp()) return null;
 
   try {
     const queryPath = customPath || activeLocalFolderPath;
@@ -81,7 +81,7 @@ let saveDebounceTimer = null;
  * Live auto-save all workspace files directly to the local PC filesystem
  */
 export function autoSaveWorkspaceToLocalDisk(files, folders = [], activeFileId = null, folderPath = null) {
-  if (!isLocalEnvironment() || !Array.isArray(files) || files.length === 0) return;
+  if (!isNativeDesktopApp() || !Array.isArray(files) || files.length === 0) return;
 
   const targetFolder = folderPath || activeLocalFolderPath;
 
@@ -128,7 +128,7 @@ export function autoSaveWorkspaceToLocalDisk(files, folders = [], activeFileId =
  * Auto-save a single file immediately to local disk
  */
 export async function autoSaveSingleFileToLocalDisk(file, folderPath = null) {
-  if (!isLocalEnvironment() || !file || !file.name) return;
+  if (!isNativeDesktopApp() || !file || !file.name) return;
 
   const targetFolder = folderPath || activeLocalFolderPath;
   const payload = {
@@ -161,7 +161,7 @@ export async function autoSaveSingleFileToLocalDisk(file, folderPath = null) {
  * Create a new file on local computer disk
  */
 export async function createFileOnLocalDisk(name, content = '', folderPath = null) {
-  if (!isLocalEnvironment() || !name) return null;
+  if (!isNativeDesktopApp() || !name) return null;
   const targetFolder = folderPath || activeLocalFolderPath;
   try {
     const res = await fetch('/api/fs/create-file', {
@@ -180,7 +180,7 @@ export async function createFileOnLocalDisk(name, content = '', folderPath = nul
  * Delete a file from local computer disk
  */
 export async function deleteFileFromLocalDisk(fileOrPath, folderPath = null) {
-  if (!isLocalEnvironment() || !fileOrPath) return null;
+  if (!isNativeDesktopApp() || !fileOrPath) return null;
   const targetFolder = folderPath || activeLocalFolderPath;
   const filePath = typeof fileOrPath === 'string' ? fileOrPath : fileOrPath.localPath;
   const fileName = typeof fileOrPath === 'object' ? fileOrPath.name : null;
@@ -202,7 +202,7 @@ export async function deleteFileFromLocalDisk(fileOrPath, folderPath = null) {
  * Rename a file on local computer disk
  */
 export async function renameFileOnLocalDisk(oldFileOrName, newName, folderPath = null) {
-  if (!isLocalEnvironment() || !oldFileOrName || !newName) return null;
+  if (!isNativeDesktopApp() || !oldFileOrName || !newName) return null;
   const targetFolder = folderPath || activeLocalFolderPath;
   const oldPath = typeof oldFileOrName === 'string' ? null : oldFileOrName.localPath;
   const oldName = typeof oldFileOrName === 'string' ? oldFileOrName : oldFileOrName.name;

@@ -38,6 +38,22 @@ fi
 if [ -d "$PROJECT_DIR/server" ]; then
   echo "🌐 Bundling backend server runtime into FullCode.app..."
   cp -R "$PROJECT_DIR/server" "$APP_BUNDLE/Contents/Resources/server"
+  cat > "$APP_BUNDLE/Contents/Resources/package.json" <<'EOF'
+{
+  "name": "fullcode-desktop-server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mysql2": "^3.24.6",
+    "pg": "^8.23.1"
+  }
+}
+EOF
+  echo "📦 Installing standalone server dependencies into FullCode.app..."
+  npm install --omit=dev --no-audit --no-fund --prefix "$APP_BUNDLE/Contents/Resources" >/dev/null
 fi
 
 # ── 3. Compile Swift Native Application ──────────────────────────

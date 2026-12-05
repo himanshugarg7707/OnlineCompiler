@@ -69,6 +69,19 @@ let localServerStatusCache = null;
 let lastStatusCheckTime = 0;
 
 /**
+ * Detect whether the app is running inside the standalone native desktop app (macOS FullCode.app or Electron).
+ */
+export function isNativeDesktopApp() {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  return Boolean(
+    window.webkit?.messageHandlers?.nativeHost ||
+    ua.includes('FullCodeNativeIDE') ||
+    window.electronAPI
+  );
+}
+
+/**
  * Detect whether the app is running in a local machine environment (e.g. localhost, local network, native macOS app).
  * If true, native host compilers are accessible via /api/execute.
  * If false (e.g. deployed on Vercel, Netlify, Cloudflare), local pings are skipped entirely for 0ms overhead!
@@ -81,7 +94,7 @@ export function isLocalEnvironment() {
     host === '127.0.0.1' ||
     host === '0.0.0.0' ||
     host.endsWith('.local') ||
-    window.webkit?.messageHandlers?.nativeHost
+    isNativeDesktopApp()
   );
 }
 
