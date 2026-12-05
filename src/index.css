@@ -809,10 +809,8 @@ body.liquid-glass-ui {
 
 .liquid-glass-ui .explorer-container,
 .liquid-glass-ui .chat-sidebar,
-.liquid-glass-ui .settings-sidebar,
 .liquid-glass-ui .code-editor-container,
 .liquid-glass-ui .output-panel,
-.liquid-glass-ui .settings-content-area,
 .liquid-glass-ui .practice-container {
   background: rgba(16, 22, 38, 0.5) !important;
   backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
@@ -821,6 +819,19 @@ body.liquid-glass-ui {
   border-radius: var(--liquid-radius, 18px) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
   overflow: hidden;
+}
+
+.liquid-glass-ui .settings-sidebar,
+.liquid-glass-ui .settings-content-area {
+  background: rgba(16, 22, 38, 0.5) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  min-height: 0;
 }
 
 /* Collapsed Left Activity Rail — Floating Apple Dock */
