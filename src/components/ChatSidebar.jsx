@@ -177,7 +177,31 @@ export default function ChatSidebar() {
                   </MarkdownWithCopy>
                   <div className="lucia-message-actions">
                     <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(toPlainText(msg.content)); showToast('Response copied'); } catch { showToast('Could not copy. Select the response to copy it manually.'); } }}>Copy response</button>
-                    {msg.editProposal && <button type="button" disabled={state.files.find((file) => file.id === msg.editProposal.fileId)?.content !== msg.editProposal.previousContent} onClick={() => { dispatch({ type: 'APPLY_AI_FILE_EDIT', payload: msg.editProposal }); showToast(`Applied changes to ${msg.editProposal.fileName}`); }}>Apply to {msg.editProposal.fileName}</button>}
+                    {msg.editProposal && (
+                      <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch({ type: 'APPLY_AI_FILE_EDIT', payload: msg.editProposal });
+                            showToast(`Applied changes to ${msg.editProposal.fileName}`);
+                          }}
+                        >
+                          Re-Apply to {msg.editProposal.fileName}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            dispatch({
+                              type: 'APPLY_AI_FILE_EDIT',
+                              payload: { ...msg.editProposal, content: msg.editProposal.previousContent },
+                            });
+                            showToast(`Reverted ${msg.editProposal.fileName}`);
+                          }}
+                        >
+                          Undo Change
+                        </button>
+                      </div>
+                    )}
                     {index === chatMessages.length - 1 && <button type="button" disabled={chatTyping} onClick={() => handleSendMessage('Continue your previous answer from where it stopped, without repeating it.')}>Continue</button>}
                   </div>
                 </div>

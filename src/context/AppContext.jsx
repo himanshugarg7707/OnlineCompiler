@@ -2707,20 +2707,37 @@ export function AppProvider({ children }) {
 
       try {
         const activeFile = state.files.find((f) => f.id === state.activeFileId) || state.files[0];
-        const editFile = /\b(edit|modify|update|change|fix|refactor|rewrite|implement|add|remove|delete)\b/i.test(userMessage) && /\b(code|file|function|method|class|program|bug|error|line|it|this)\b/i.test(userMessage);
+        const mentionedFile = state.files.find((f) => {
+          const base = String(f.name || '').split('/').pop();
+          return base && userMessage.toLowerCase().includes(base.toLowerCase());
+        });
+        const targetFile = mentionedFile || activeFile;
+        const editFile = /\b(edit|modify|update|change|fix|refactor|rewrite|implement|add|remove|delete|write|insert|convert|optimize)\b/i.test(userMessage);
         const reply = await chatWithAI(
           userMessage,
-          activeFile?.content || '',
-          state.detectedLanguage?.name || 'Python 3',
+          targetFile?.content || '',
+          targetFile?.language?.name || state.detectedLanguage?.name || 'Python 3',
           state.output,
           state.stderr,
           state.chatMessages,
-          editFile
+          editFile,
+          state.files,
+          targetFile?.name || ''
         );
+
+        const editProposal =
+          editFile && targetFile
+            ? extractFileEditProposal(reply, state.files, targetFile)
+            : null;
+
+        if (editProposal) {
+          dispatch({ type: 'APPLY_AI_FILE_EDIT', payload: editProposal });
+          showToast(`Lucia updated ${editProposal.fileName} ✨`);
+        }
 
         dispatch({
           type: 'ADD_CHAT_MESSAGE',
-          payload: { role: 'assistant', content: reply, timestamp: Date.now(), editProposal: editFile && state.config?.aiProvider === 'gemini' && activeFile ? (() => { const content = extractFileEditProposal(reply); return content ? { fileId: activeFile.id, fileName: activeFile.name, previousContent: activeFile.content, content } : null; })() : null },
+          payload: { role: 'assistant', content: reply, timestamp: Date.now(), editProposal },
         });
       } catch (err) {
         dispatch({

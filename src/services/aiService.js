@@ -11,14 +11,33 @@ function getAssistantPrompt(config = getConfig()) {
   const custom = String(config.aiCustomInstructions || '').trim().slice(0, 1200);
   return `You are ${name}, a lively and thoughtful assistant inspired by the user's game character. Speak naturally about everyday topics, creativity, and programming. Use a ${tone} tone with ${detail} detail. Code and compiler context are optional; only use them when relevant. Never claim to run code unless compiler output shows it. ${custom ? `User preferences: ${custom}` : ''}`;
 }
-const FILE_EDIT_RULES = 'If the user explicitly asks you to modify the active file, return the ENTIRE replacement file in exactly one fenced code block, preserving its language, valid syntax, and indentation. Briefly describe the change outside the block. Do not use a diff, ellipses, or omit unchanged sections. The application will offer an Apply button; do not claim the file has already changed.';
-export function extractFileEditProposal(reply) {
+const FILE_EDIT_RULES = 'If the user asks you to modify, fix, update, refactor, or implement code in a file (the active file or any named workspace file), return the ENTIRE replacement file in exactly one fenced code block (and optionally specify the target filename on the first line inside the block or in `FILE: filename`), preserving its language, valid syntax, and indentation. Briefly describe the change outside the block. Do not use ellipses or omit unchanged sections.';
+export function extractFileEditProposal(reply, workspaceFiles = [], fallbackFile = null) {
   const text = toPlainText(reply);
   if (text.includes('reached Gemini’s response limit')) return null;
   const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)\n?```/g)];
-  if (blocks.length !== 1) return null;
-  const content = blocks[0][1].replace(/\n$/, '');
-  return content.trim() ? content : null;
+  if (blocks.length === 0) return null;
+  // Prefer single full-file block, or the largest code block if Lucia included a small snippet alongside
+  const rawBlock = (blocks.length === 1 ? blocks[0][1] : blocks.sort((a, b) => b[1].length - a[1].length)[0][1]).replace(/\n$/, '');
+  if (!rawBlock.trim()) return null;
+
+  // Check if reply explicitly mentions a workspace file name
+  let target = fallbackFile;
+  if (Array.isArray(workspaceFiles) && workspaceFiles.length > 0) {
+    const mentioned = workspaceFiles.find((f) => {
+      const base = String(f.name || '').split('/').pop();
+      return base && text.includes(base);
+    });
+    if (mentioned) target = mentioned;
+  }
+
+  if (!target) return null;
+  return {
+    fileId: target.id,
+    fileName: target.name,
+    previousContent: target.content,
+    content: rawBlock,
+  };
 }
 const CODE_FIRST_CHAT_RULES = 'For programming requests, give useful code and clear explanations. For general conversation, respond naturally and follow the user’s lead.';
 const BRIEF_CHAT_RULES = 'Answer directly, adapting length and style to the user’s request. General conversation is welcome.';
@@ -861,14 +880,18 @@ function mockGetHint(code, language, hintLevel) {
 
 // ─── Chat ───────────────────────────────────────────────────────────────────
 
-export async function chatWithAI(messages, code, language, output = '', error = '', history = [], editFile = false) {
+export async function chatWithAI(messages, code, language, output = '', error = '', history = [], editFile = false, workspaceFiles = [], targetFileName = '') {
   const config = getConfig();
 
   if (usesGemini(config)) {
     try {
       const question = typeof messages === 'string' ? messages : messages?.at(-1)?.content || '';
       const turns = history.slice(-10).map((turn) => `${turn.role === 'assistant' ? 'Lucia' : 'User'}: ${toPlainText(turn.content)}`).join('\n\n');
+      const fileInventory = Array.isArray(workspaceFiles) && workspaceFiles.length > 0
+        ? `Workspace files: ${workspaceFiles.map((f) => f.name).join(', ')}${targetFileName ? `\nTarget file to edit: ${targetFileName}` : ''}`
+        : '';
       const context = [
+        fileInventory,
         (editFile || config.aiConversationMode !== 'general' ? codeContext(code, language, [output ? `Latest output:\n${String(output).slice(0, 4000)}` : '', error ? `Latest error:\n${String(error).slice(0, 4000)}` : ''].filter(Boolean).join('\n\n')) : ''),
         turns ? `Recent conversation:\n${turns}` : '',
         `User question:\n${question}`,
@@ -1083,27 +1106,49 @@ export async function getInlineCompletion(prefix, suffix, language, signal) {
   if (usesGemini(config)) {
     try {
       const apiKey = config.geminiApiKey?.trim();
-      const codeBefore = prefix.slice(-1200);
+      const codeBefore = prefix.slice(-1600);
       const codeAfter = suffix.slice(0, 400);
 
-      const systemPrompt = `You are an ultra-fast, high-precision code completion engine like GitHub Copilot.
+      // Detect if user wrote a question / instruction in a comment (on current line or line immediately above)
+      const prefixLines = prefix.split('\n');
+      const currentLine = (prefixLines[prefixLines.length - 1] || '').trim();
+      const prevLine = (prefixLines[prefixLines.length - 2] || '').trim();
+      const commentRegex = /^(?:\/\/|#|--|\/\*)\s*(.+?)(?:\*\/)?$/;
+      const onCommentLine = commentRegex.test(currentLine) && currentLine.length > 6;
+      const afterCommentLine = !currentLine && commentRegex.test(prevLine) && prevLine.length > 6;
+      const isCommentPrompt = onCommentLine || afterCommentLine;
+      const commentTask = onCommentLine
+        ? currentLine.match(commentRegex)?.[1]
+        : afterCommentLine
+        ? prevLine.match(commentRegex)?.[1]
+        : '';
+
+      const systemPrompt = isCommentPrompt
+        ? `You are an expert ${language || 'programming'} code generator (like GitHub Copilot).
+The developer wrote a question or task inside a comment: "${commentTask}".
+Task: Output ONLY the complete, clean, runnable ${language || 'code'} implementation that answers or fulfills that comment.
+Rules:
+1. Output RAW CODE ONLY. Never wrap in markdown, backticks (\`\`\`), or prose.
+2. ${onCommentLine ? 'Start your output with a newline (\\n) so the code appears cleanly below the comment.' : 'Output the code directly at the current indentation.'}
+3. Never repeat existing prefix/suffix code.`
+        : `You are an ultra-fast, high-precision code completion engine like GitHub Copilot.
 The developer is coding in ${language || 'programming language'}.
 Task: Output ONLY the immediate code continuation that should be inserted directly at the cursor.
 Rules:
 1. Output RAW CODE ONLY. Never wrap in markdown, backticks (\`\`\`), or quotes.
 2. Never repeat any text already written in the prefix or suffix.
-3. Keep suggestions concise: 1 statement, 1 expression, or a short block (max 3 lines).
+3. Keep suggestions concise: 1 statement, 1 expression, or a short block (max 4 lines).
 4. If the code is already complete or no high-confidence continuation exists, output absolutely nothing.`;
 
-      const prompt = `Code before cursor:\n${codeBefore}\n\n[CURSOR]\n\nCode after cursor:\n${codeAfter}\n\nImmediate raw code continuation:`;
+      const prompt = `Code before cursor:\n${codeBefore}\n\n[CURSOR]\n\nCode after cursor:\n${codeAfter}\n\n${isCommentPrompt ? 'Complete implementation for the comment:' : 'Immediate raw code continuation:'}`;
 
       const result = await requestGemini(
         systemPrompt,
         prompt,
         apiKey,
         {
-          temperature: 0.1,
-          maxOutputTokens: 160,
+          temperature: isCommentPrompt ? 0.2 : 0.1,
+          maxOutputTokens: isCommentPrompt ? 600 : 160,
           signal,
           isChat: false,
         }
