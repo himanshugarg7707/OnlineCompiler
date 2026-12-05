@@ -5,12 +5,21 @@ import { workspaceKey } from './workspaceScope';
 const CONFIG_KEY = workspaceKey('codeforge_config');
 
 const DEFAULT_CONFIG = {
-  // Theme settings ('antigravity-google' | 'dark' | 'baby-pink' | 'baby-pink-dark' | 'cyberpunk' | 'monokai' | 'light' | 'nord' | 'custom')
+  // Theme settings ('antigravity-google' | 'liquid-glass' | 'dark' | 'baby-pink' | 'baby-pink-dark' | 'cyberpunk' | 'monokai' | 'light' | 'nord' | 'custom')
   theme: 'antigravity-google',
   customPalette: {
     bg: '#0b1326',
     primary: '#adc6ff',
     secondary: '#4cd7f6',
+  },
+  liquidGlass: {
+    enabled: false,
+    liveColorCycle: true,
+    cycleSpeed: 'medium',
+    tintColor: '#38bdf8',
+    secondaryColor: '#a855f7',
+    blurStrength: 28,
+    cornerRadius: 18,
   },
 
   // API Keys (Optional)

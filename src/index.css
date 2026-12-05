@@ -748,3 +748,99 @@ button:active {
   white-space: nowrap;
   border: 0;
 }
+
+/* ─── Apple Liquid Glass Ecosystem Theme ───────────────────────────────── */
+:root[data-theme="liquid-glass"],
+[data-theme="liquid-glass"] {
+  --bg-primary: #070b14;
+  --bg-secondary: rgba(18, 25, 44, 0.56);
+  --bg-tertiary: rgba(25, 34, 58, 0.48);
+  --bg-elevated: rgba(34, 46, 78, 0.68);
+  --bg-glass: rgba(18, 25, 44, 0.52);
+  --border-primary: rgba(255, 255, 255, 0.16);
+  --border-accent: rgba(125, 211, 252, 0.48);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+}
+
+.liquid-glass-ui body,
+body.liquid-glass-ui {
+  background: var(--liquid-mesh-bg, radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.25), transparent 45%), radial-gradient(circle at 80% 30%, rgba(168, 85, 247, 0.22), transparent 45%), #070b14) !important;
+  background-attachment: fixed !important;
+}
+
+.liquid-glass-ui .app-container,
+.liquid-glass-ui .settings-page-wrapper {
+  background: var(--liquid-mesh-bg, transparent) !important;
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.liquid-glass-ui .app-header,
+.liquid-glass-ui .settings-page-header,
+.liquid-glass-ui .status-bar {
+  background: rgba(18, 24, 42, 0.52) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 30px rgba(0, 0, 0, 0.35) !important;
+}
+
+.liquid-glass-ui .app-body {
+  gap: 8px;
+}
+
+.liquid-glass-ui .explorer-container,
+.liquid-glass-ui .chat-sidebar,
+.liquid-glass-ui .settings-sidebar,
+.liquid-glass-ui .code-editor-container,
+.liquid-glass-ui .output-panel,
+.liquid-glass-ui .settings-content-area {
+  background: rgba(16, 22, 38, 0.5) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
+  overflow: hidden;
+}
+
+.liquid-glass-ui .file-explorer,
+.liquid-glass-ui .file-explorer-sidebar,
+.liquid-glass-ui .editor-wrapper,
+.liquid-glass-ui .monaco-editor,
+.liquid-glass-ui .monaco-editor .margin,
+.liquid-glass-ui .monaco-editor-background {
+  background: transparent !important;
+}
+
+.liquid-glass-ui .horizontal-resizer,
+.liquid-glass-ui .vertical-resizer {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.liquid-glass-ui .settings-nav-item,
+.liquid-glass-ui .file-tab,
+.liquid-glass-ui .output-tab-btn,
+.liquid-glass-ui .btn-run,
+.liquid-glass-ui .theme-card-option {
+  border-radius: 14px !important;
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+
+.liquid-glass-ui .theme-card-option,
+.liquid-glass-ui .custom-theme-builder-card,
+.liquid-glass-ui .settings-form-group,
+.liquid-glass-ui .modal-content,
+.liquid-glass-ui .auth-modal {
+  background: rgba(20, 28, 48, 0.56) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 40px rgba(0, 0, 0, 0.42) !important;
+}

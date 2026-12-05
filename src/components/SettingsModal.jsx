@@ -67,6 +67,16 @@ import './SettingsModal.css';
 
 const THEMES = [
   {
+    id: 'liquid-glass',
+    name: 'Apple Liquid Glass',
+    icon: '🫧',
+    description: 'Rounded floating Apple glass sidebars & live-shifting aurora colors',
+    bgPreview: '#0b162c',
+    accentPreview: '#38bdf8',
+    secondaryPreview: '#c084fc',
+    badge: 'Liquid UI',
+  },
+  {
     id: 'antigravity-google',
     name: 'Antigravity (Google Official)',
     icon: '🪐',

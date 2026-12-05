@@ -3,6 +3,7 @@
 
 export const MONACO_THEMES = {
   'antigravity-google': 'fullcode-antigravity-google',
+  'liquid-glass': 'fullcode-liquid-glass',
   'dark': 'fullcode-antigravity-google',
   'baby-pink': 'fullcode-baby-pink',
   'baby-pink-dark': 'fullcode-baby-pink-dark',
@@ -94,6 +95,33 @@ export function registerCustomThemes(monaco, config) {
       'scrollbarSlider.activeBackground': '#adc6ff60',
       'minimap.background': '#0b1326',
       'editorGutter.background': '#0b1326',
+    },
+  });
+
+  // 0b. Apple Liquid Glass Theme
+  monaco.editor.defineTheme('fullcode-liquid-glass', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: '94a3b8', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '7dd3fc', fontStyle: 'bold' },
+      { token: 'string', foreground: '6ee7b7' },
+      { token: 'number', foreground: 'f9a8d4' },
+      { token: 'type', foreground: 'c4b5fd' },
+      { token: 'function', foreground: '38bdf8' },
+      { token: 'variable', foreground: 'f1f5f9' },
+      { token: 'operator', foreground: 'a5b4fc' },
+    ],
+    colors: {
+      'editor.background': '#0b101e',
+      'editor.foreground': '#f1f5f9',
+      'editor.lineHighlightBackground': '#ffffff0a',
+      'editor.selectionBackground': '#38bdf835',
+      'editorCursor.foreground': '#7dd3fc',
+      'editorLineNumber.foreground': '#64748b',
+      'editorLineNumber.activeForeground': '#e2e8f0',
+      'minimap.background': '#0b101e',
+      'editorGutter.background': '#0b101e',
     },
   });
 

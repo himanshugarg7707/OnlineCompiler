@@ -195,3 +195,80 @@ export function clearCustomPaletteOverrides() {
   ];
   props.forEach((prop) => root.style.removeProperty(prop));
 }
+
+// ─── Apple Liquid Glass Live Color Engine ────────────────────────────────────
+let liquidGlassTimer = null;
+let currentLiquidHue = 205;
+
+function hslToHex(h, s, l) {
+  const sNorm = s / 100;
+  const lNorm = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = sNorm * Math.min(lNorm, 1 - lNorm);
+  const f = (n) => lNorm - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return rgbToHex(255 * f(0), 255 * f(8), 255 * f(4));
+}
+
+function applyLiquidColorsToRoot(primaryHex, secondaryHex, blurPx, radiusPx) {
+  const root = document.documentElement;
+  root.style.setProperty('--liquid-primary', primaryHex);
+  root.style.setProperty('--liquid-secondary', secondaryHex);
+  root.style.setProperty('--liquid-blur', `${blurPx}px`);
+  root.style.setProperty('--liquid-radius', `${radiusPx}px`);
+  root.style.setProperty('--accent-cyan', primaryHex);
+  root.style.setProperty('--accent-purple', secondaryHex);
+  root.style.setProperty('--text-accent', primaryHex);
+  root.style.setProperty('--border-accent', `${primaryHex}66`);
+  root.style.setProperty('--border-glow', `${primaryHex}88`);
+  root.style.setProperty('--gradient-primary', `linear-gradient(135deg, ${primaryHex} 0%, ${secondaryHex} 100%)`);
+  root.style.setProperty('--btn-run-bg', `linear-gradient(135deg, ${primaryHex} 0%, ${secondaryHex} 100%)`);
+  root.style.setProperty('--btn-run-glow', `0 0 22px ${primaryHex}66`);
+  root.style.setProperty(
+    '--liquid-mesh-bg',
+    `radial-gradient(circle at 15% 20%, ${primaryHex}33 0%, transparent 45%), radial-gradient(circle at 85% 25%, ${secondaryHex}30 0%, transparent 48%), radial-gradient(circle at 50% 85%, ${primaryHex}24 0%, transparent 50%), #070b14`
+  );
+}
+
+export function stopLiquidGlassTheme() {
+  if (liquidGlassTimer) {
+    clearInterval(liquidGlassTimer);
+    liquidGlassTimer = null;
+  }
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    root.classList.remove('liquid-glass-ui');
+    document.body?.classList.remove('liquid-glass-ui');
+    ['--liquid-primary', '--liquid-secondary', '--liquid-blur', '--liquid-radius', '--liquid-mesh-bg'].forEach((p) =>
+      root.style.removeProperty(p)
+    );
+  }
+}
+
+export function applyLiquidGlassTheme(liquidConfig = {}) {
+  if (typeof document === 'undefined') return;
+  if (liquidGlassTimer) {
+    clearInterval(liquidGlassTimer);
+    liquidGlassTimer = null;
+  }
+
+  const root = document.documentElement;
+  root.classList.add('liquid-glass-ui');
+  document.body?.classList.add('liquid-glass-ui');
+
+  const blurPx = Number(liquidConfig.blurStrength) || 28;
+  const radiusPx = Number(liquidConfig.cornerRadius) || 18;
+  const primary = liquidConfig.tintColor || '#38bdf8';
+  const secondary = liquidConfig.secondaryColor || '#a855f7';
+
+  applyLiquidColorsToRoot(primary, secondary, blurPx, radiusPx);
+
+  if (liquidConfig.liveColorCycle !== false) {
+    const step = liquidConfig.cycleSpeed === 'fast' ? 2.2 : liquidConfig.cycleSpeed === 'slow' ? 0.5 : 1.1;
+    liquidGlassTimer = setInterval(() => {
+      currentLiquidHue = (currentLiquidHue + step) % 360;
+      const pHex = hslToHex(currentLiquidHue, 86, 65);
+      const sHex = hslToHex((currentLiquidHue + 62) % 360, 84, 68);
+      applyLiquidColorsToRoot(pHex, sHex, blurPx, radiusPx);
+    }, 120);
+  }
+}

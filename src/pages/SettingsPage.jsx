@@ -123,6 +123,17 @@ const QUICK_PALETTES = [
 
 const THEMES = [
   {
+    id: 'liquid-glass',
+    name: 'Apple Liquid Glass',
+    icon: '🫧',
+    description: 'Apple-style rounded floating glass sidebars with live-shifting aurora colors',
+    bgPreview: 'linear-gradient(135deg, #0b162c 0%, #1d1438 100%)',
+    accentPreview: '#38bdf8',
+    secondaryPreview: '#c084fc',
+    badge: 'Liquid UI',
+    isSpecialLiquid: true,
+  },
+  {
     id: 'antigravity-google',
     name: 'Antigravity (Google Official)',
     icon: '🪐',
@@ -2069,8 +2080,24 @@ export default function SettingsPage() {
                       onClick={() => {
                         if (theme.isCustom) {
                           handleApplyCustomPalette();
+                        } else if (theme.isSpecialLiquid) {
+                          handleConfigChange('theme', 'liquid-glass');
+                          handleConfigChange('liquidGlass', {
+                            ...(localConfig.liquidGlass || {
+                              liveColorCycle: true,
+                              cycleSpeed: 'medium',
+                              tintColor: '#38bdf8',
+                              secondaryColor: '#a855f7',
+                              blurStrength: 28,
+                              cornerRadius: 18,
+                            }),
+                            enabled: true,
+                          });
                         } else {
                           handleConfigChange('theme', theme.id);
+                          if (localConfig.liquidGlass?.enabled) {
+                            handleConfigChange('liquidGlass', { ...localConfig.liquidGlass, enabled: false });
+                          }
                         }
                       }}
                     >
@@ -2090,6 +2117,207 @@ export default function SettingsPage() {
                   );
                 })}
               </div>
+
+              {/* ─── APPLE LIQUID GLASS LIVE STUDIO (Revealed when Apple Liquid Glass is selected or enabled) ─── */}
+              {(localConfig.theme === 'liquid-glass' || localConfig.liquidGlass?.enabled) && (
+                <div
+                  className="custom-theme-builder-card animate-fade-in"
+                  style={{
+                    marginTop: '18px',
+                    border: '1px solid rgba(125, 211, 252, 0.45)',
+                    background: 'linear-gradient(135deg, rgba(16, 26, 48, 0.72), rgba(28, 18, 52, 0.68))',
+                    backdropFilter: 'blur(24px) saturate(180%)',
+                    borderRadius: '18px',
+                  }}
+                >
+                  <div className="custom-theme-builder-header">
+                    <div className="card-icon-wrap" style={{ background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(168, 85, 247, 0.25))', border: '1px solid rgba(125, 211, 252, 0.45)', borderRadius: '14px' }}>
+                      <Sparkles size={22} style={{ color: '#7dd3fc' }} />
+                    </div>
+                    <div className="builder-header-text">
+                      <div className="builder-title-row">
+                        <h3>Apple Liquid Glass Studio</h3>
+                        <span className="live-engine-badge">
+                          <Sparkles size={11} />
+                          <span>Live Color Spectrum</span>
+                        </span>
+                      </div>
+                      <p>
+                        Floating rounded Apple-style sidebars, frosted glass panels, and real-time shifting iridescent colors.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="settings-form-group" style={{ marginTop: '12px' }}>
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Live Changing Aurora Colors</span>
+                        <span className="setting-desc">Continuously morph glass highlights and ambient mesh colors in real time</span>
+                      </div>
+                      <div className="form-input-col">
+                        <button
+                          type="button"
+                          className={`btn-toggle-switch ${localConfig.liquidGlass?.liveColorCycle !== false ? 'on' : 'off'}`}
+                          onClick={() =>
+                            handleConfigChange('liquidGlass', {
+                              ...(localConfig.liquidGlass || {}),
+                              enabled: true,
+                              liveColorCycle: localConfig.liquidGlass?.liveColorCycle === false,
+                            })
+                          }
+                        >
+                          <span className="toggle-knob" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {localConfig.liquidGlass?.liveColorCycle !== false && (
+                      <div className="form-row">
+                        <div className="form-label-col">
+                          <span className="setting-title">Color Shift Speed</span>
+                          <span className="setting-desc">How smoothly the liquid spectrum transitions</span>
+                        </div>
+                        <div className="form-input-col" style={{ display: 'flex', gap: '6px' }}>
+                          {['slow', 'medium', 'fast'].map((spd) => (
+                            <button
+                              key={spd}
+                              type="button"
+                              className="quick-palette-chip"
+                              style={{
+                                borderColor: (localConfig.liquidGlass?.cycleSpeed || 'medium') === spd ? 'var(--accent-cyan)' : undefined,
+                                textTransform: 'capitalize',
+                              }}
+                              onClick={() =>
+                                handleConfigChange('liquidGlass', {
+                                  ...(localConfig.liquidGlass || {}),
+                                  enabled: true,
+                                  cycleSpeed: spd,
+                                })
+                              }
+                            >
+                              {spd}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Apple Glass Presets</span>
+                        <span className="setting-desc">Instant curated iOS / macOS Liquid Glass color moods</span>
+                      </div>
+                      <div className="form-input-col" style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {[
+                          { name: 'iOS 26 Aurora', c1: '#38bdf8', c2: '#a855f7' },
+                          { name: 'macOS Tahoe Prism', c1: '#22d3ee', c2: '#f472b6' },
+                          { name: 'Aqua Crystal', c1: '#0ea5e9', c2: '#34d399' },
+                          { name: 'Sunset Glass', c1: '#fb7185', c2: '#fbbf24' },
+                        ].map((p) => (
+                          <button
+                            key={p.name}
+                            type="button"
+                            className="quick-palette-chip"
+                            onClick={() =>
+                              handleConfigChange('liquidGlass', {
+                                ...(localConfig.liquidGlass || {}),
+                                enabled: true,
+                                tintColor: p.c1,
+                                secondaryColor: p.c2,
+                              })
+                            }
+                          >
+                            <span className="mini-dot" style={{ background: p.c1 }} />
+                            <span className="mini-dot" style={{ background: p.c2 }} />
+                            <span>{p.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Glass Tint Colors</span>
+                        <span className="setting-desc">Primary & secondary refraction colors (used directly when Live Shift is off)</span>
+                      </div>
+                      <div className="form-input-col" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                        <input
+                          type="color"
+                          value={localConfig.liquidGlass?.tintColor || '#38bdf8'}
+                          onChange={(e) =>
+                            handleConfigChange('liquidGlass', {
+                              ...(localConfig.liquidGlass || {}),
+                              enabled: true,
+                              liveColorCycle: false,
+                              tintColor: e.target.value,
+                            })
+                          }
+                          title="Primary Liquid Tint"
+                        />
+                        <input
+                          type="color"
+                          value={localConfig.liquidGlass?.secondaryColor || '#a855f7'}
+                          onChange={(e) =>
+                            handleConfigChange('liquidGlass', {
+                              ...(localConfig.liquidGlass || {}),
+                              enabled: true,
+                              liveColorCycle: false,
+                              secondaryColor: e.target.value,
+                            })
+                          }
+                          title="Secondary Aurora Tint"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Frosted Blur Strength ({localConfig.liquidGlass?.blurStrength || 28}px)</span>
+                        <span className="setting-desc">Controls backdrop translucency depth across sidebars & panels</span>
+                      </div>
+                      <div className="form-input-col">
+                        <input
+                          type="range"
+                          min="12"
+                          max="42"
+                          value={localConfig.liquidGlass?.blurStrength || 28}
+                          onChange={(e) =>
+                            handleConfigChange('liquidGlass', {
+                              ...(localConfig.liquidGlass || {}),
+                              enabled: true,
+                              blurStrength: Number(e.target.value),
+                            })
+                          }
+                          className="workspace-scale-slider"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Rounded Sidebar Radius ({localConfig.liquidGlass?.cornerRadius || 18}px)</span>
+                        <span className="setting-desc">Apple-style floating corner roundness for sidebars, editor & panels</span>
+                      </div>
+                      <div className="form-input-col">
+                        <input
+                          type="range"
+                          min="10"
+                          max="26"
+                          value={localConfig.liquidGlass?.cornerRadius || 18}
+                          onChange={(e) =>
+                            handleConfigChange('liquidGlass', {
+                              ...(localConfig.liquidGlass || {}),
+                              enabled: true,
+                              cornerRadius: Number(e.target.value),
+                            })
+                          }
+                          className="workspace-scale-slider"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -62,6 +62,8 @@ import {
 import {
   applyCustomPalette,
   clearCustomPaletteOverrides,
+  applyLiquidGlassTheme,
+  stopLiquidGlassTheme,
 } from '../services/themeService';
 import {
   isIncognitoActive,
@@ -1836,8 +1838,13 @@ export function AppProvider({ children }) {
     } else {
       clearCustomPaletteOverrides();
     }
+    if (theme === 'liquid-glass' || state.config?.liquidGlass?.enabled) {
+      applyLiquidGlassTheme(state.config?.liquidGlass || {});
+    } else {
+      stopLiquidGlassTheme();
+    }
     window.dispatchEvent(new CustomEvent('fullcode-theme-changed', { detail: { theme } }));
-  }, [state.config?.theme, state.config?.customPalette]);
+  }, [state.config?.theme, state.config?.customPalette, state.config?.liquidGlass]);
 
   // Synchronize URL hash with multi-page router state
   useEffect(() => {
