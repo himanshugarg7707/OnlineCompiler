@@ -482,10 +482,20 @@ export default function CodeEditor() {
       window.dispatchEvent(new CustomEvent('fullcode-open-command-palette', { detail: { mode: 'files' } }));
     });
 
-    // Make Tab indent instead of accepting suggestions when suggest widget is visible
+    // Tab accepts Lucia AI inline Ghost Text when visible
+    editor.addCommand(monaco.KeyCode.Tab, () => {
+      const commitAction = editor.getAction('editor.action.inlineSuggest.commit');
+      if (commitAction) {
+        commitAction.run();
+      } else {
+        editor.trigger('keyboard', 'editor.action.inlineSuggest.commit', {});
+      }
+    }, 'inlineSuggestionVisible');
+
+    // Make Tab indent instead of accepting normal autocomplete when no inline AI Ghost Text is active
     editor.addCommand(monaco.KeyCode.Tab, () => {
       editor.trigger('keyboard', 'tab', {});
-    }, 'suggestWidgetVisible');
+    }, 'suggestWidgetVisible && !inlineSuggestionVisible');
 
     // Register Inline AI Completion Provider (Copilot Ghost Text)
     if (!inlineCompletionsRegistered && monaco.languages.registerInlineCompletionsProvider) {
@@ -566,6 +576,7 @@ export default function CodeEditor() {
             }
           },
           freeInlineCompletions: () => {},
+          disposeInlineCompletions: () => {},
         });
       } catch (providerErr) {
         console.warn('Inline completion registration failed:', providerErr);
@@ -793,7 +804,7 @@ export default function CodeEditor() {
     wordBasedSuggestionsMode: 'currentDocument',
     inlineSuggest: {
       enabled: config.inlineAiAutocomplete !== false,
-      mode: 'subsequent',
+      mode: 'prefix',
     },
   };
 
