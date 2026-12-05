@@ -3,6 +3,10 @@ import mysql from 'mysql2/promise';
 let pool;
 let runtimeMySqlConfig = null;
 
+export function isLocalMySqlConfigured() {
+  return Boolean(runtimeMySqlConfig?.user || process.env.MYSQL_USER);
+}
+
 export function configureLocalMySql(cfg = {}) {
   runtimeMySqlConfig = {
     host: cfg.host || process.env.MYSQL_HOST || '127.0.0.1',
@@ -141,7 +145,7 @@ export async function executeLocalMySqlScript(script) {
 }
 
 export async function getLocalMySqlSchema() {
-  const database = process.env.MYSQL_DATABASE || 'hr';
+  const database = runtimeMySqlConfig?.database || process.env.MYSQL_DATABASE || 'hr';
   const [[columns], [keys]] = await Promise.all([
     getPool().execute(
       `SELECT t.TABLE_NAME AS tableName, t.TABLE_TYPE AS tableType, c.COLUMN_NAME AS name,

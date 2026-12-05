@@ -438,13 +438,14 @@ export async function executeCode(code, languageId, stdin = '', allFiles = [], f
       activeDatabase = localStorage.getItem('fullcode_active_db') || undefined;
     }
 
-    // Try native backend SQLite first ONLY when running on local machine
+    // Try native backend SQLite / connected local MySQL first ONLY when running on local machine
     if (isLocalEnvironment()) {
+      const activeDialect = typeof localStorage !== 'undefined' ? (localStorage.getItem('fullcode_sql_dialect') || undefined) : undefined;
       try {
         const response = await fetch('/api/execute', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code, languageId: 82, database: activeDatabase }),
+          body: JSON.stringify({ code, languageId: 82, database: activeDatabase, dialect: activeDialect }),
         });
         if (response.ok) {
           const result = await response.json();

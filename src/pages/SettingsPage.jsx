@@ -311,6 +311,9 @@ export default function SettingsPage() {
         body: JSON.stringify({ type: 'mysql', ...localDbForm }),
       });
       const data = await res.json();
+      if (data.success) {
+        try { localStorage.setItem('fullcode_sql_dialect', 'mysql'); } catch {}
+      }
       setLocalDbStatus((p) => ({
         ...p,
         busy: false,

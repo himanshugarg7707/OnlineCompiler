@@ -5,6 +5,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { executeSqlQuery } from '../dbManager.js';
+import { executeLocalMySqlScript, isLocalMySqlConfigured } from '../mysqlService.js';
 import { detectLocalCompilers, executeCodeLocally } from '../localRunner.js';
 import { isHostedEnvironment } from '../hostedMode.js';
 
@@ -47,9 +48,43 @@ router.post('/', async (req, res) => {
     });
   }
 
-  // 1. SQL Execution via native fast SQLite backend
+  // 1. SQL Execution via connected local MySQL (including procedural SQL) or native SQLite backend
   if (languageId === 82) {
     try {
+      const isProceduralSql = /\b(?:DELIMITER|CREATE\s+(?:OR\s+REPLACE\s+)?(?:PROCEDURE|FUNCTION|TRIGGER)|CALL\s+\w+\s*\(|DECLARE\b[\s\S]*\bCURSOR\b)/i.test(code);
+      const useMySql = isLocalMySqlConfigured() && (req.body?.dialect === 'mysql' || isProceduralSql);
+
+      if (useMySql) {
+        const myRes = await executeLocalMySqlScript(code);
+        const elapsed = ((performance.now() - startTime) / 1000).toFixed(3);
+        const formattedTables = [];
+        for (const r of myRes.results || []) {
+          if (r.type === 'rows' && r.columns?.length > 0) {
+            const cols = r.columns;
+            const widths = Object.fromEntries(
+              cols.map((c) => [c, Math.max(c.length, ...r.rows.map((row) => String(row[c] ?? 'NULL').length))])
+            );
+            const header = cols.map((c) => c.padEnd(widths[c])).join(' | ');
+            const sep = cols.map((c) => '-'.repeat(widths[c])).join('-+-');
+            const body = r.rows.map((row) => cols.map((c) => String(row[c] ?? 'NULL').padEnd(widths[c])).join(' | ')).join('\n');
+            formattedTables.push(`${header}\n${sep}\n${body}\n(${r.rowCount} row(s))`);
+          } else if (r.type === 'command') {
+            formattedTables.push(`✅ Statement executed (${r.affectedRows} row(s) affected)`);
+          }
+        }
+        return res.json({
+          success: true,
+          output: formattedTables.join('\n\n') || myRes.output || '✅ MySQL script executed.',
+          sqlData: myRes.sqlData,
+          error: null,
+          time: elapsed,
+          memory: 1024,
+          statusCode: 0,
+          isLocal: true,
+          engine: 'mysql',
+        });
+      }
+
       const sqlResult = await executeSqlQuery(database, code);
       const elapsed = ((performance.now() - startTime) / 1000).toFixed(3);
 
