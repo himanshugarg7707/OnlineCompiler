@@ -566,8 +566,27 @@ if not _success:
       }
       fs.writeFileSync(srcPath, code, 'utf8');
 
+      // Collect JDBC / external JARs from ~/.fullcode/jdbc and workspace libs
+      const jarPaths = [];
+      const jdbcDirs = [
+        path.join(os.homedir(), '.fullcode', 'jdbc'),
+        path.join(os.homedir(), 'Documents', 'FullCodeWorkspace', 'libs'),
+      ];
+      for (const dir of jdbcDirs) {
+        try {
+          if (fs.existsSync(dir)) {
+            for (const entry of fs.readdirSync(dir)) {
+              if (entry.toLowerCase().endsWith('.jar')) {
+                jarPaths.push(path.join(dir, entry));
+              }
+            }
+          }
+        } catch {}
+      }
+      const javaClasspath = [tempDir, ...jarPaths].join(path.delimiter);
+
       // Compile with -d flag to output classes to tempDir root (respects package structure)
-      const compileRes = await runProcess(compilers.javac, ['-d', tempDir, srcPath], { cwd: tempDir });
+      const compileRes = await runProcess(compilers.javac, ['-cp', javaClasspath, '-d', tempDir, srcPath], { cwd: tempDir });
       if (!compileRes.success) {
         return {
           success: false,
@@ -584,7 +603,7 @@ if not _success:
 
       // Run with package-qualified class name if package exists
       const runClass = packageName ? `${packageName}.${className}` : className;
-      const execRes = await runProcess(compilers.java, ['-cp', tempDir, runClass], { cwd: tempDir }, stdin);
+      const execRes = await runProcess(compilers.java, ['-cp', javaClasspath, runClass], { cwd: tempDir }, stdin);
       const totalElapsed = (parseFloat(compileRes.time || 0) + parseFloat(execRes.time || 0)).toFixed(3);
       return {
         success: execRes.success,

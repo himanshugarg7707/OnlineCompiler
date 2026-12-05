@@ -31,9 +31,10 @@ import {
 } from 'lucide-react';
 import './DatabasePanel.css';
 import { executeCode, isLocalEnvironment } from '../services/judge0Service';
+import { apiFetch } from '../services/apiClient';
 
 export default function DatabasePanel() {
-  const { handleCodeChange, handleSelectLanguage } = useApp();
+  const { handleCodeChange, handleSelectLanguage, handleAddFile, dispatch } = useApp();
 
   const [databases, setDatabases] = useState([]);
   const [selectedDb, setSelectedDb] = useState('ecommerce_db');
@@ -82,6 +83,77 @@ export default function DatabasePanel() {
   const [queryRunning, setQueryRunning] = useState(false);
   const [sqlLowerView, setSqlLowerView] = useState('results');
   const [mySqlDiagram, setMySqlDiagram] = useState({ schema: null, status: '' });
+  const [jdbcModalOpen, setJdbcModalOpen] = useState(false);
+  const [extDb, setExtDb] = useState({ host: '127.0.0.1', port: '3306', user: 'root', password: '', database: 'hr' });
+  const [jdbcStatus, setJdbcStatus] = useState({ jars: [], message: '' });
+  const [jdbcBusy, setJdbcBusy] = useState(false);
+
+  const refreshJdbcStatus = useCallback(async () => {
+    if (!isLocalEnvironment()) return;
+    try {
+      const res = await apiFetch('/api/db/jdbc-status');
+      const data = await res.json();
+      if (data.success) setJdbcStatus((prev) => ({ ...prev, jars: data.jars || [] }));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (jdbcModalOpen) refreshJdbcStatus();
+  }, [jdbcModalOpen, refreshJdbcStatus]);
+
+  const handleConnectExternalDb = async (e) => {
+    e.preventDefault();
+    setJdbcBusy(true);
+    setJdbcStatus((prev) => ({ ...prev, message: 'Connecting…' }));
+    try {
+      const res = await apiFetch('/api/db/connect-external', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'mysql', ...extDb }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        changeSqlDialect('mysql');
+        setJdbcStatus((prev) => ({ ...prev, message: `✅ Connected! JDBC URL: ${data.jdbcUrl}` }));
+      } else {
+        setJdbcStatus((prev) => ({ ...prev, message: `❌ ${data.error || 'Connection failed'}` }));
+      }
+    } catch (err) {
+      setJdbcStatus((prev) => ({ ...prev, message: `❌ ${err.message}` }));
+    } finally {
+      setJdbcBusy(false);
+    }
+  };
+
+  const handleInstallJdbcDriver = async (driver) => {
+    setJdbcBusy(true);
+    setJdbcStatus((prev) => ({ ...prev, message: `Downloading ${driver} JDBC driver from Maven Central…` }));
+    try {
+      const res = await apiFetch('/api/db/install-jdbc-driver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driver }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await refreshJdbcStatus();
+        setJdbcStatus((prev) => ({ ...prev, message: `✅ Installed ${data.filename} into Java classpath!` }));
+      } else {
+        setJdbcStatus((prev) => ({ ...prev, message: `❌ ${data.error}` }));
+      }
+    } catch (err) {
+      setJdbcStatus((prev) => ({ ...prev, message: `❌ ${err.message}` }));
+    } finally {
+      setJdbcBusy(false);
+    }
+  };
+
+  const handleCreateJdbcJavaStarter = () => {
+    const javaCode = `import java.sql.*;\n\npublic class JdbcDemo {\n  public static void main(String[] args) {\n    String url = "jdbc:mysql://${extDb.host}:${extDb.port}/${extDb.database}";\n    String user = "${extDb.user}";\n    String password = "${extDb.password}";\n\n    try (Connection conn = DriverManager.getConnection(url, user, password);\n         Statement stmt = conn.createStatement();\n         ResultSet rs = stmt.executeQuery("SHOW TABLES")) {\n      System.out.println("Connected to MySQL via JDBC!");\n      while (rs.next()) {\n        System.out.println("Table: " + rs.getString(1));\n      }\n    } catch (SQLException e) {\n      e.printStackTrace();\n    }\n  }\n}\n`;
+    handleAddFile?.('JdbcDemo.java', javaCode);
+    setJdbcModalOpen(false);
+    dispatch?.({ type: 'NAVIGATE_PAGE', payload: 'editor' });
+  };
   useEffect(() => {
     if (sqlLowerView !== 'diagram' || sqlDialect !== 'mysql') return;
     const controller = new AbortController();
@@ -684,6 +756,7 @@ SELECT * FROM ${selectedTable || 'customers'} LIMIT 10;`;
               <optgroup label="Tables and data"><option value="create">Create table</option><option value="insert">Insert row</option><option value="update">Update row</option><option value="delete">Delete row</option><option value="view">Create view</option><option value="index">Create index</option><option value="transaction">Transaction</option><option value="schema">Table schema</option></optgroup>
               <optgroup label="Procedural reference"><option value="cursor">Cursor</option><option value="procedure">Procedure</option>{sqlDialect === 'mysql' && <option value="delimiter">MySQL DELIMITER</option>}</optgroup>
             </select>
+            <button type="button" onClick={() => setJdbcModalOpen(true)} title="Connect your existing MySQL database & install Java JDBC drivers">🔌 Existing DB / JDBC</button>
             <button type="button" className="sql-run-selection" onClick={() => runQuery({ selectedOnly: true })} disabled={queryRunning || !selectedSql.trim()} title="Run highlighted SQL">Run selection</button>
             <button type="button" onClick={() => runQuery()} disabled={queryRunning}>{queryRunning ? 'Running…' : '▶ Run query'}</button>
           </div>
@@ -1128,6 +1201,89 @@ SELECT * FROM ${selectedTable || 'customers'} LIMIT 10;`;
           )}
         </div>
       </div>
+
+      {jdbcModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(6, 10, 18, 0.78)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setJdbcModalOpen(false)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '520px',
+              background: 'var(--bg-secondary, #131b2e)',
+              border: '1px solid var(--border-accent, rgba(125,211,252,0.4))',
+              borderRadius: '16px',
+              padding: '20px',
+              color: 'var(--text-primary)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: '15px' }}>🔌 Connect Existing Database & Java JDBC</strong>
+              <button type="button" onClick={() => setJdbcModalOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}>
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleConnectExternalDb} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <input placeholder="Host (127.0.0.1)" value={extDb.host} onChange={(e) => setExtDb({ ...extDb, host: e.target.value })} style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '12px' }} />
+              <input placeholder="Port (3306)" value={extDb.port} onChange={(e) => setExtDb({ ...extDb, port: e.target.value })} style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '12px' }} />
+              <input placeholder="Username (root)" value={extDb.user} onChange={(e) => setExtDb({ ...extDb, user: e.target.value })} style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '12px' }} />
+              <input type="password" placeholder="Password" value={extDb.password} onChange={(e) => setExtDb({ ...extDb, password: e.target.value })} style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '12px' }} />
+              <input placeholder="Database Name (e.g. hr)" value={extDb.database} onChange={(e) => setExtDb({ ...extDb, database: e.target.value })} style={{ gridColumn: '1 / -1', padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontSize: '12px' }} />
+              <button type="submit" disabled={jdbcBusy} style={{ gridColumn: '1 / -1', padding: '8px 12px', borderRadius: '8px', border: 'none', background: 'var(--accent-cyan, #4cd7f6)', color: '#06121e', fontWeight: 700, fontSize: '12.5px', cursor: 'pointer' }}>
+                {jdbcBusy ? 'Connecting…' : 'Connect & Test Existing MySQL'}
+              </button>
+            </form>
+
+            <div style={{ borderTop: '1px solid var(--border-primary)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700 }}>Java JDBC Drivers (Auto-loaded on macOS App Java Run)</span>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {['mysql', 'sqlite', 'postgres'].map((drv) => (
+                  <button
+                    key={drv}
+                    type="button"
+                    disabled={jdbcBusy}
+                    onClick={() => handleInstallJdbcDriver(drv)}
+                    style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border-primary)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)', fontSize: '11.5px', cursor: 'pointer', textTransform: 'uppercase' }}
+                  >
+                    + Install {drv} JAR
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={handleCreateJdbcJavaStarter}
+                  style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid rgba(78,222,163,0.45)', background: 'rgba(78,222,163,0.14)', color: '#4edea3', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Open JdbcDemo.java
+                </button>
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                Installed JARs: {jdbcStatus.jars.length > 0 ? jdbcStatus.jars.join(', ') : 'None yet (click Install above)'}
+              </div>
+              {jdbcStatus.message && (
+                <div style={{ fontSize: '11.5px', padding: '6px 10px', borderRadius: '6px', background: 'rgba(255,255,255,0.05)' }}>
+                  {jdbcStatus.message}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

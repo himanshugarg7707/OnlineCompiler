@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { apiFetch, apiUrl } from '../services/apiClient';
 import { Play, Square, Send, Terminal } from 'lucide-react';
 
 export default function InteractiveRunnerPanel() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
   const activeFile = state.files?.find((f) => f.id === state.activeFileId) || state.files?.[0];
   const code = activeFile?.content ?? state.code ?? '';
   const languageId = state.detectedLanguage?.id || activeFile?.language?.id || 71;
@@ -14,6 +14,8 @@ export default function InteractiveRunnerPanel() {
   const [lines, setLines] = useState([]);
   const [stdinLine, setStdinLine] = useState('');
   const sourceRef = useRef(null);
+  const inputRef = useRef(null);
+  const sessionIdRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -25,10 +27,11 @@ export default function InteractiveRunnerPanel() {
     setLines((prev) => [...prev, { type, text }]);
   };
 
-  const handleStart = async () => {
+  const handleStart = useCallback(async () => {
     sourceRef.current?.close();
     setLines([]);
     setRunning(true);
+    dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'running' });
 
     try {
       const res = await apiFetch('/api/execute/interactive/start', {
@@ -40,10 +43,14 @@ export default function InteractiveRunnerPanel() {
       if (!res.ok || !data.success) {
         appendLine('stderr', data.error || 'Could not start interactive session.');
         setRunning(false);
+        dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
         return;
       }
 
+      sessionIdRef.current = data.sessionId;
       setSessionId(data.sessionId);
+      setTimeout(() => inputRef.current?.focus(), 60);
+
       const es = new EventSource(apiUrl(`/api/execute/interactive/stream/${data.sessionId}`));
       sourceRef.current = es;
       es.onmessage = (evt) => {
@@ -52,19 +59,43 @@ export default function InteractiveRunnerPanel() {
           appendLine(msg.type, msg.data);
           if (msg.type === 'exit') {
             setRunning(false);
+            dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
             es.close();
           }
         } catch {}
       };
       es.onerror = () => {
         setRunning(false);
+        dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
         es.close();
       };
     } catch (err) {
       appendLine('stderr', err.message || 'Interactive runner error.');
       setRunning(false);
+      dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
     }
-  };
+  }, [code, languageId, state.files, activeFile?.name, dispatch]);
+
+  const handleStop = useCallback(async () => {
+    const activeId = sessionIdRef.current || sessionId;
+    if (activeId) {
+      await apiFetch(`/api/execute/interactive/stop/${activeId}`, { method: 'POST' }).catch(() => {});
+    }
+    sourceRef.current?.close();
+    setRunning(false);
+    dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
+  }, [sessionId, dispatch]);
+
+  useEffect(() => {
+    const onAutoStart = () => handleStart();
+    const onForceStop = () => handleStop();
+    window.addEventListener('fullcode-start-interactive-run', onAutoStart);
+    window.addEventListener('fullcode-stop-execution', onForceStop);
+    return () => {
+      window.removeEventListener('fullcode-start-interactive-run', onAutoStart);
+      window.removeEventListener('fullcode-stop-execution', onForceStop);
+    };
+  }, [handleStart, handleStop]);
 
   const handleSendInput = async (e) => {
     e.preventDefault();
@@ -77,14 +108,6 @@ export default function InteractiveRunnerPanel() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ input: val }),
     });
-  };
-
-  const handleStop = async () => {
-    if (sessionId) {
-      await apiFetch(`/api/execute/interactive/stop/${sessionId}`, { method: 'POST' }).catch(() => {});
-    }
-    sourceRef.current?.close();
-    setRunning(false);
   };
 
   return (
@@ -138,6 +161,7 @@ export default function InteractiveRunnerPanel() {
 
       <form onSubmit={handleSendInput} style={{ display: 'flex', gap: '6px' }}>
         <input
+          ref={inputRef}
           type="text"
           value={stdinLine}
           onChange={(e) => setStdinLine(e.target.value)}

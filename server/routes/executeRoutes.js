@@ -178,9 +178,17 @@ router.post('/interactive/start', async (req, res) => {
       const className = classMatch?.[1] || (filename?.replace(/\.java$/, '') || 'Main');
       const srcPath = path.join(tempDir, `${className}.java`);
       fs.writeFileSync(srcPath, code, 'utf8');
-      await execFileAsync('javac', ['-d', tempDir, srcPath], { cwd: tempDir, timeout: 15000 });
+      const jarPaths = [];
+      const jdbcDir = path.join(os.homedir(), '.fullcode', 'jdbc');
+      if (fs.existsSync(jdbcDir)) {
+        for (const entry of fs.readdirSync(jdbcDir)) {
+          if (entry.toLowerCase().endsWith('.jar')) jarPaths.push(path.join(jdbcDir, entry));
+        }
+      }
+      const javaCp = [tempDir, ...jarPaths].join(path.delimiter);
+      await execFileAsync('javac', ['-cp', javaCp, '-d', tempDir, srcPath], { cwd: tempDir, timeout: 15000 });
       cmd = 'java';
-      args = ['-cp', tempDir, className];
+      args = ['-cp', javaCp, className];
     } else if (languageId === 54 || languageId === 50) {
       const isCpp = languageId === 54;
       const src = path.join(tempDir, isCpp ? 'main.cpp' : 'main.c');

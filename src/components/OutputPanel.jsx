@@ -1187,14 +1187,34 @@ export default function OutputPanel({
           <div className="input-view">
             <div className="input-header">
               <span className="input-label">Standard Input (stdin)</span>
-              <button
-                className="btn-auto-input"
-                onClick={handleAutoGenerateInputAndRun}
-                title="Generate smart inputs and run code live"
-              >
-                <Sparkles size={14} />
-                <span>Auto-Generate Input & Run</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <label
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: 'var(--text-secondary)', cursor: 'pointer' }}
+                  title="When OFF, running code that reads stdin opens the Live Interactive Stdin Terminal instead of auto-generating fake input"
+                >
+                  <input
+                    type="checkbox"
+                    checked={state.config?.autoGenerateInput !== false}
+                    onChange={(e) => {
+                      const nextVal = e.target.checked;
+                      dispatch({ type: 'UPDATE_CONFIG', payload: { autoGenerateInput: nextVal } });
+                      try {
+                        const raw = JSON.parse(localStorage.getItem('codeforge_config') || '{}');
+                        localStorage.setItem('codeforge_config', JSON.stringify({ ...raw, autoGenerateInput: nextVal }));
+                      } catch {}
+                    }}
+                  />
+                  <span>Auto-Generate Input</span>
+                </label>
+                <button
+                  className="btn-auto-input"
+                  onClick={handleAutoGenerateInputAndRun}
+                  title="Generate smart inputs and run code live"
+                >
+                  <Sparkles size={14} />
+                  <span>Auto-Generate Input & Run</span>
+                </button>
+              </div>
             </div>
             <textarea
               className="stdin-textarea"

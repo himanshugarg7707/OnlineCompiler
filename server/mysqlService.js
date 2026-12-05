@@ -1,20 +1,43 @@
 import mysql from 'mysql2/promise';
 
 let pool;
+let runtimeMySqlConfig = null;
+
+export function configureLocalMySql(cfg = {}) {
+  runtimeMySqlConfig = {
+    host: cfg.host || process.env.MYSQL_HOST || '127.0.0.1',
+    port: Number(cfg.port || process.env.MYSQL_PORT || 3306),
+    user: cfg.user || process.env.MYSQL_USER,
+    password: cfg.password !== undefined ? cfg.password : (process.env.MYSQL_PASSWORD || ''),
+    database: cfg.database || process.env.MYSQL_DATABASE || 'hr',
+  };
+  if (pool) {
+    pool.end().catch(() => {});
+    pool = null;
+  }
+  return runtimeMySqlConfig;
+}
 
 function getPool() {
   if (pool) return pool;
-  if (!process.env.MYSQL_USER) {
-    const error = new Error('Local MySQL is not configured. Set MYSQL_USER (and MYSQL_PASSWORD if required) in the local server environment, then restart the server.');
-    error.code = 'MYSQL_NOT_CONFIGURED';
-    throw error;
-  }
-  pool = mysql.createPool({
+  const activeCfg = runtimeMySqlConfig || {
     host: process.env.MYSQL_HOST || '127.0.0.1',
     port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER,
     password: process.env.MYSQL_PASSWORD,
     database: process.env.MYSQL_DATABASE || 'hr',
+  };
+  if (!activeCfg.user) {
+    const error = new Error('Local MySQL is not configured. Connect your existing MySQL database in the Database panel or set MYSQL_USER.');
+    error.code = 'MYSQL_NOT_CONFIGURED';
+    throw error;
+  }
+  pool = mysql.createPool({
+    host: activeCfg.host,
+    port: activeCfg.port,
+    user: activeCfg.user,
+    password: activeCfg.password,
+    database: activeCfg.database,
     waitForConnections: true,
     connectionLimit: 3,
     queueLimit: 10,

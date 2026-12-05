@@ -113,6 +113,7 @@ export default function Header() {
     collabRoomId,
     dispatch,
     handleRunCode,
+    handleStopExecution,
     handleFormatCode,
     handleSaveActiveFile,
     handleDownloadWorkspace,
@@ -841,26 +842,51 @@ export default function Header() {
           </button>
         )}
 
-        {/* Prominent Run Button */}
-        <button
-          className={`btn-antigravity-run ${isRunning ? 'running' : ''} ${hasSelection ? 'has-selection' : ''}`}
-          onClick={handleRunCode}
-          disabled={isRunning}
-          title={hasSelection ? 'Run Selected Code (Ctrl+Enter)' : 'Run Code (Ctrl+Enter)'}
-        >
-          {isRunning ? (
-            <div className="spinner-run" />
-          ) : (
-            <span
-              className="material-symbols-outlined"
-              data-icon="play_arrow"
-              style={{ fontVariationSettings: "'FILL' 1", fontSize: '16px' }}
+        {/* Prominent Run / Stop Controls */}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+          <button
+            className={`btn-antigravity-run ${isRunning ? 'running' : ''} ${hasSelection ? 'has-selection' : ''}`}
+            onClick={handleRunCode}
+            disabled={isRunning}
+            title={hasSelection ? 'Run Selected Code (Ctrl+Enter)' : 'Run Code (Ctrl+Enter)'}
+          >
+            {isRunning ? (
+              <div className="spinner-run" />
+            ) : (
+              <span
+                className="material-symbols-outlined"
+                data-icon="play_arrow"
+                style={{ fontVariationSettings: "'FILL' 1", fontSize: '16px' }}
+              >
+                play_arrow
+              </span>
+            )}
+            <span>{isRunning ? 'Running...' : 'Run'}</span>
+          </button>
+          {isRunning && (
+            <button
+              type="button"
+              onClick={handleStopExecution}
+              title="Stop Running Process"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                border: '1px solid rgba(248, 81, 73, 0.6)',
+                background: 'rgba(248, 81, 73, 0.22)',
+                color: '#ffb4ab',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
             >
-              play_arrow
-            </span>
+              <span>■</span>
+              <span>Stop</span>
+            </button>
           )}
-          <span>{isRunning ? 'Running...' : 'Run'}</span>
-        </button>
+        </div>
 
         {/* Settings Button */}
         <button

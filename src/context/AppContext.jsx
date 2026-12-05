@@ -12,7 +12,7 @@ import {
   getFileMimeType,
 } from '../services/languageDetector';
 import { sanitizeFilenameIdentifier, syncJavaClassWithFilename } from '../services/identifierSanitizer';
-import { executeCode } from '../services/judge0Service';
+import { executeCode, isLocalEnvironment } from '../services/judge0Service';
 import { recordMistake } from '../services/mistakeTrackerService';
 import { explainError, explainCode, generateInputs, getLogicHint, chatWithAI, extractFileEditProposal } from '../services/aiService';
 import { getConfig, updateConfig } from '../services/configService';
@@ -2461,6 +2461,24 @@ export function AppProvider({ children }) {
     return () => window.removeEventListener('fullcode-workspace-sync-error', onSyncError);
   }, [showToast]);
 
+  const executionRunIdRef = useRef(0);
+
+  const handleStopExecution = useCallback(() => {
+    executionRunIdRef.current += 1;
+    window.dispatchEvent(new CustomEvent('fullcode-stop-execution'));
+    dispatch({
+      type: 'SET_EXECUTION_RESULT',
+      payload: {
+        success: false,
+        output: state.stdout || '',
+        error: 'Execution stopped by user.',
+        time: '0.000',
+        statusCode: 130,
+      },
+    });
+    showToast('Execution stopped ⏹️');
+  }, [state.stdout, showToast]);
+
   const handleRunCode = useCallback(async () => {
     const activeFile = state.files.find((f) => f.id === state.activeFileId) || state.files[0];
     const isNotebook = Boolean(
@@ -2498,6 +2516,23 @@ export function AppProvider({ children }) {
         );
 
       if (expectsInput && (!effectiveStdin || !effectiveStdin.trim())) {
+        if (state.config?.autoGenerateInput === false) {
+          if (isLocalEnvironment()) {
+            dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false });
+            dispatch({ type: 'SET_TERMINAL_TAB', payload: 'interactive' });
+            showToast('Live Terminal Input active — type your input below ⌨️');
+            setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('fullcode-start-interactive-run'));
+            }, 60);
+            return;
+          }
+          dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false });
+          dispatch({ type: 'SET_TERMINAL_TAB', payload: 'input' });
+          dispatch({ type: 'SET_EXECUTION_STATUS', payload: 'idle' });
+          showToast('Auto-Generate Input is OFF — enter stdin below or run on macOS app for live terminal input.');
+          return;
+        }
+
         const hasMatrix =
           /matrix|grid|2d|2D|\[\s*\]\s*\[/.test(codeToRun) ||
           (/for.*for/.test(codeToRun) && /input|scanf|cin|scan|read|nextInt/.test(codeToRun));
@@ -2517,6 +2552,7 @@ export function AppProvider({ children }) {
         showToast('Auto-generated input for code execution 💡');
       }
 
+      const runId = ++executionRunIdRef.current;
       const result = await executeCode(
         codeToRun,
         state.detectedLanguage?.id || 71,
@@ -2524,6 +2560,8 @@ export function AppProvider({ children }) {
         state.files,
         activeFile?.name || ''
       );
+
+      if (runId !== executionRunIdRef.current) return;
 
       dispatch({ type: 'SET_EXECUTION_RESULT', payload: result });
 
@@ -3096,6 +3134,7 @@ export function AppProvider({ children }) {
     handleDownloadWorkspace,
     handleLoadWorkspaceState,
     handleRunCode,
+    handleStopExecution,
     handleFormatCode,
     handleGenerateInputs,
     handleGenerateInput: handleGenerateInputs,

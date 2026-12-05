@@ -1,4 +1,7 @@
 import { Router } from 'express';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   listDatabases,
   createDatabase,
@@ -7,9 +10,72 @@ import {
   getDatabaseSchema,
   getTableData,
 } from '../dbManager.js';
-import { checkLocalMySql, executeLocalMySqlScript, getLocalMySqlSchema } from '../mysqlService.js';
+import { checkLocalMySql, configureLocalMySql, executeLocalMySqlScript, getLocalMySqlSchema } from '../mysqlService.js';
 
 const router = Router();
+const JDBC_DIR = path.join(os.homedir(), '.fullcode', 'jdbc');
+const JDBC_DRIVERS = {
+  mysql: {
+    filename: 'mysql-connector-j-8.4.0.jar',
+    url: 'https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/8.4.0/mysql-connector-j-8.4.0.jar',
+  },
+  sqlite: {
+    filename: 'sqlite-jdbc-3.46.1.0.jar',
+    url: 'https://repo1.maven.org/maven2/org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar',
+  },
+  postgres: {
+    filename: 'postgresql-42.7.4.jar',
+    url: 'https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar',
+  },
+};
+
+router.post('/connect-external', async (req, res) => {
+  const { type = 'mysql', host = '127.0.0.1', port = 3306, user = 'root', password = '', database = '' } = req.body || {};
+  try {
+    if (type === 'mysql') {
+      configureLocalMySql({ host, port, user, password, database });
+      const health = await checkLocalMySql();
+      return res.json({
+        success: true,
+        type: 'mysql',
+        jdbcUrl: `jdbc:mysql://${host}:${port}/${database}`,
+        ...health,
+      });
+    }
+    return res.status(400).json({ success: false, error: 'Unsupported external DB type.' });
+  } catch (err) {
+    return res.status(502).json({ success: false, error: err.message || 'Could not connect to database.' });
+  }
+});
+
+router.get('/jdbc-status', (_req, res) => {
+  try {
+    const jars = fs.existsSync(JDBC_DIR)
+      ? fs.readdirSync(JDBC_DIR).filter((f) => f.toLowerCase().endsWith('.jar'))
+      : [];
+    return res.json({ success: true, jdbcDir: JDBC_DIR, jars });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/install-jdbc-driver', async (req, res) => {
+  const driverKey = String(req.body?.driver || 'mysql').toLowerCase();
+  const driver = JDBC_DRIVERS[driverKey];
+  if (!driver) return res.status(400).json({ success: false, error: 'Choose mysql, sqlite, or postgres.' });
+
+  try {
+    fs.mkdirSync(JDBC_DIR, { recursive: true });
+    const dest = path.join(JDBC_DIR, driver.filename);
+    const response = await fetch(driver.url);
+    if (!response.ok) throw new Error(`Maven Central returned HTTP ${response.status}`);
+    const buffer = Buffer.from(await response.arrayBuffer());
+    fs.writeFileSync(dest, buffer);
+    return res.json({ success: true, filename: driver.filename, path: dest, bytes: buffer.length });
+  } catch (err) {
+    return res.status(502).json({ success: false, error: err.message || 'Failed to download JDBC driver.' });
+  }
+});
 
 // This API is mounted behind localMachineOnly in server/index.js. Database
 // credentials are read only by the local Node process and never returned.

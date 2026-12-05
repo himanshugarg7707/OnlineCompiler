@@ -40,6 +40,7 @@ const DEFAULT_CONFIG = {
   // Mode toggles (MockAI true enables instant built-in zero-key AI tutor)
   mockAI: true,
   mockExecution: false,
+  autoGenerateInput: true,
 
   // Editor settings
   fontSize: 16,
