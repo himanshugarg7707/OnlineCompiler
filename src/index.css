@@ -917,8 +917,12 @@ body.liquid-glass-ui {
 
 .liquid-glass-ui .file-tab {
   height: 30px !important;
+  min-width: 96px;
+  max-width: 190px;
+  flex-shrink: 0 !important;
   border-radius: 11px !important;
   border: 1px solid transparent !important;
+  border-top: 1px solid transparent !important;
   background: transparent !important;
   padding: 0 10px !important;
 }
@@ -930,7 +934,12 @@ body.liquid-glass-ui {
 .liquid-glass-ui .file-tab.active {
   background: rgba(255, 255, 255, 0.14) !important;
   border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.32) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.22) !important;
+}
+
+.liquid-glass-ui .file-tab.active::after {
+  display: none !important;
 }
 
 .liquid-glass-ui .tabs-scroll-btn,
@@ -948,17 +957,42 @@ body.liquid-glass-ui {
   padding: 4px 10px !important;
   height: 42px !important;
   min-height: 42px !important;
+  gap: 8px !important;
 }
 
-.liquid-glass-ui .output-tab-btn {
+.liquid-glass-ui .tab-list {
+  display: flex;
+  align-items: center;
+  gap: 4px !important;
+  overflow-x: auto !important;
+  scrollbar-width: none;
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  padding: 2px 4px;
+}
+
+.liquid-glass-ui .tab-btn {
+  width: 30px !important;
+  height: 30px !important;
   border-radius: 10px !important;
-  padding: 5px 10px !important;
+  border: 1px solid transparent !important;
+  transition: all 0.18s ease !important;
 }
 
-.liquid-glass-ui .output-tab-btn.active {
-  background: rgba(255, 255, 255, 0.13) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+.liquid-glass-ui .tab-btn:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  transform: none !important;
+}
+
+.liquid-glass-ui .tab-btn.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  color: var(--liquid-primary, var(--accent-cyan)) !important;
+}
+
+.liquid-glass-ui .tab-btn.active::after {
+  display: none !important;
 }
 
 .liquid-glass-ui .settings-nav-item,
@@ -966,6 +1000,20 @@ body.liquid-glass-ui {
 .liquid-glass-ui .theme-card-option {
   border-radius: 14px !important;
   transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+
+.liquid-glass-ui .btn-run,
+.liquid-glass-ui .btn-antigravity-run,
+.liquid-glass-ui .header-ai-btn,
+.liquid-glass-ui .status-git-branch {
+  border-radius: 999px !important;
+}
+
+.liquid-glass-ui .btn-antigravity-run {
+  background: var(--btn-run-bg, linear-gradient(135deg, #38bdf8, #a855f7)) !important;
+  color: #ffffff !important;
+  box-shadow: var(--btn-run-glow, 0 0 18px rgba(56, 189, 248, 0.45)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
 }
 
 .liquid-glass-ui .btn-run,
@@ -978,8 +1026,24 @@ body.liquid-glass-ui {
 .liquid-glass-ui .custom-theme-builder-card,
 .liquid-glass-ui .settings-form-group,
 .liquid-glass-ui .modal-content,
-.liquid-glass-ui .auth-modal {
-  background: rgba(20, 28, 48, 0.56) !important;
+.liquid-glass-ui .auth-modal,
+.liquid-glass-ui .command-palette-modal,
+.liquid-glass-ui .workspaces-modal,
+.liquid-glass-ui .history-modal,
+.liquid-glass-ui .share-modal,
+.liquid-glass-ui .live-share-modal,
+.liquid-glass-ui .templates-modal,
+.liquid-glass-ui .dsa-visualizer-modal,
+.liquid-glass-ui .settings-modal,
+.liquid-glass-ui .password-prompt-modal,
+.liquid-glass-ui .welcome-modal,
+.liquid-glass-ui .header-dropdown-menu,
+.liquid-glass-ui .file-options-menu,
+.liquid-glass-ui .db-sidebar,
+.liquid-glass-ui .sql-query-workbench,
+.liquid-glass-ui .sql-results-card,
+.liquid-glass-ui .git-card {
+  background: rgba(20, 28, 48, 0.62) !important;
   backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
   -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
   border: 1px solid rgba(255, 255, 255, 0.2) !important;

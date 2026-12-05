@@ -1841,7 +1841,7 @@ export function AppProvider({ children }) {
     if (theme === 'liquid-glass' || state.config?.liquidGlass?.enabled) {
       applyLiquidGlassTheme(state.config?.liquidGlass || {});
     } else {
-      stopLiquidGlassTheme();
+      stopLiquidGlassTheme(theme === 'custom');
     }
     window.dispatchEvent(new CustomEvent('fullcode-theme-changed', { detail: { theme } }));
   }, [state.config?.theme, state.config?.customPalette, state.config?.liquidGlass]);

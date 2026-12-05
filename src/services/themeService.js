@@ -229,7 +229,7 @@ function applyLiquidColorsToRoot(primaryHex, secondaryHex, blurPx, radiusPx) {
   );
 }
 
-export function stopLiquidGlassTheme() {
+export function stopLiquidGlassTheme(preserveCustom = false) {
   if (liquidGlassTimer) {
     clearInterval(liquidGlassTimer);
     liquidGlassTimer = null;
@@ -241,6 +241,9 @@ export function stopLiquidGlassTheme() {
     ['--liquid-primary', '--liquid-secondary', '--liquid-blur', '--liquid-radius', '--liquid-mesh-bg'].forEach((p) =>
       root.style.removeProperty(p)
     );
+    if (!preserveCustom) {
+      clearCustomPaletteOverrides();
+    }
   }
 }
 
