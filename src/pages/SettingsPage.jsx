@@ -50,7 +50,9 @@ import {
   BrainCircuit,
   History,
   MessageSquarePlus,
+  Database,
 } from 'lucide-react';
+import { apiFetch } from '../services/apiClient';
 import MemoryLearningLab from '../components/MemoryLearningLab';
 import MarkdownWithCopy from '../components/MarkdownWithCopy';
 import LuciaChatHistoryPanel from '../components/LuciaChatHistoryPanel';
@@ -102,6 +104,7 @@ const SETTINGS_SEARCH_ITEMS = [
   { tab: 'ai-chat', title: 'Customize AI', detail: 'Name, conversation mode, and custom instructions for all AI tools', keywords: 'customize assistant name personality prompt general code' },
   { tab: 'security', title: 'Security & Storage', detail: 'File locks, cookies, and storage', keywords: 'privacy password quota backup' },
   { tab: 'git', title: 'Git & GitHub', detail: 'Repository connection and sync', keywords: 'source control remote branch' },
+  { tab: 'database', title: 'Database & JDBC', detail: 'Connect local MySQL & install Java JDBC drivers', keywords: 'mysql sqlite postgres jdbc sql database driver jar connect' },
   { tab: 'import', title: 'Import Files & Folders', detail: 'Bring files and projects into the workspace', keywords: 'upload zip folder' },
   { tab: 'zip', title: 'Export & ZIP Archive', detail: 'Download or share the workspace', keywords: 'download archive project backup' },
   { tab: 'history', title: 'Version History', detail: 'Browse snapshots and restore changes', keywords: 'snapshot diff rollback restore' },
@@ -278,6 +281,70 @@ export default function SettingsPage() {
   const [gitTesting, setGitTesting] = useState(false);
   const [gitStatus, setGitStatus] = useState(null);
   const [gitSaved, setGitSaved] = useState(false);
+
+  // Local Database & JDBC State
+  const [localDbForm, setLocalDbForm] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('fullcode_local_db_config') || 'null');
+      if (saved) return saved;
+    } catch {}
+    return { host: '127.0.0.1', port: '3306', user: 'root', password: '', database: 'hr' };
+  });
+  const [localDbStatus, setLocalDbStatus] = useState({ message: '', jars: [], busy: false });
+
+  useEffect(() => {
+    if (activeTab !== 'database') return;
+    apiFetch('/api/db/jdbc-status')
+      .then((r) => r.json())
+      .then((d) => { if (d.success) setLocalDbStatus((p) => ({ ...p, jars: d.jars || [] })); })
+      .catch(() => {});
+  }, [activeTab]);
+
+  const handleConnectLocalDbSettings = async (e) => {
+    e.preventDefault();
+    try { localStorage.setItem('fullcode_local_db_config', JSON.stringify(localDbForm)); } catch {}
+    setLocalDbStatus((p) => ({ ...p, busy: true, message: 'Testing connection to local MySQL…' }));
+    try {
+      const res = await apiFetch('/api/db/connect-external', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'mysql', ...localDbForm }),
+      });
+      const data = await res.json();
+      setLocalDbStatus((p) => ({
+        ...p,
+        busy: false,
+        message: data.success ? `✅ Connected! JDBC URL: ${data.jdbcUrl}` : `❌ ${data.error || 'Connection failed'}`,
+      }));
+    } catch (err) {
+      setLocalDbStatus((p) => ({ ...p, busy: false, message: `❌ ${err.message}` }));
+    }
+  };
+
+  const handleInstallJdbcFromSettings = async (driver) => {
+    setLocalDbStatus((p) => ({ ...p, busy: true, message: `Downloading ${driver} JDBC driver JAR…` }));
+    try {
+      const res = await apiFetch('/api/db/install-jdbc-driver', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ driver }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const listRes = await apiFetch('/api/db/jdbc-status').then((r) => r.json()).catch(() => ({}));
+        setLocalDbStatus((p) => ({
+          ...p,
+          busy: false,
+          jars: listRes.jars || p.jars,
+          message: `✅ Installed ${data.filename} into Java classpath!`,
+        }));
+      } else {
+        setLocalDbStatus((p) => ({ ...p, busy: false, message: `❌ ${data.error}` }));
+      }
+    } catch (err) {
+      setLocalDbStatus((p) => ({ ...p, busy: false, message: `❌ ${err.message}` }));
+    }
+  };
 
   const handleSaveGit = () => {
     saveGitHubConfig(gitConfig);
@@ -1098,6 +1165,17 @@ export default function SettingsPage() {
             <div className="nav-text">
               <span className="nav-title">Git & GitHub</span>
               <span className="nav-sub">Remote repository & sync</span>
+            </div>
+          </button>
+
+          <button
+            className={`settings-nav-item ${activeTab === 'database' ? 'active' : ''}`}
+            onClick={() => setActiveTab('database')}
+          >
+            <Database size={16} className="nav-icon" style={{ color: '#38bdf8' }} />
+            <div className="nav-text">
+              <span className="nav-title">Database & JDBC</span>
+              <span className="nav-sub">Local MySQL & Java JDBC drivers</span>
             </div>
           </button>
 
@@ -3224,6 +3302,135 @@ export default function SettingsPage() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* TAB: DATABASE & JDBC */}
+          {activeTab === 'database' && (
+            <div className="settings-section animate-fade-in">
+              <div className="section-hero">
+                <div className="hero-icon-box">
+                  <Database size={28} className="hero-icon" />
+                </div>
+                <div>
+                  <h2>Local Database & Java JDBC Settings</h2>
+                  <p>Connect your existing local MySQL database and manage JDBC driver JARs for running Java JDBC projects on the macOS app.</p>
+                </div>
+              </div>
+
+              <div className="settings-form-group">
+                <form onSubmit={handleConnectLocalDbSettings}>
+                  <div className="form-row">
+                    <div className="form-label-col">
+                      <span className="setting-title">MySQL Host & Port</span>
+                      <span className="setting-desc">Address of your local or network MySQL server</span>
+                    </div>
+                    <div className="form-input-col" style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        className="settings-text-input"
+                        value={localDbForm.host}
+                        onChange={(e) => setLocalDbForm({ ...localDbForm, host: e.target.value })}
+                        placeholder="127.0.0.1"
+                      />
+                      <input
+                        className="settings-number-input"
+                        style={{ width: '90px' }}
+                        value={localDbForm.port}
+                        onChange={(e) => setLocalDbForm({ ...localDbForm, port: e.target.value })}
+                        placeholder="3306"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-label-col">
+                      <span className="setting-title">Username & Password</span>
+                      <span className="setting-desc">Credentials for connecting to your local MySQL server</span>
+                    </div>
+                    <div className="form-input-col" style={{ display: 'flex', gap: '8px' }}>
+                      <input
+                        className="settings-text-input"
+                        value={localDbForm.user}
+                        onChange={(e) => setLocalDbForm({ ...localDbForm, user: e.target.value })}
+                        placeholder="root"
+                      />
+                      <input
+                        type="password"
+                        className="settings-text-input"
+                        value={localDbForm.password}
+                        onChange={(e) => setLocalDbForm({ ...localDbForm, password: e.target.value })}
+                        placeholder="Password"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-label-col">
+                      <span className="setting-title">Database Name</span>
+                      <span className="setting-desc">Existing schema/database name (e.g. hr, ecommerce, college)</span>
+                    </div>
+                    <div className="form-input-col" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <input
+                        className="settings-text-input"
+                        value={localDbForm.database}
+                        onChange={(e) => setLocalDbForm({ ...localDbForm, database: e.target.value })}
+                        placeholder="hr"
+                      />
+                      <button
+                        type="submit"
+                        disabled={localDbStatus.busy}
+                        className="btn-done-primary"
+                        style={{ whiteSpace: 'nowrap' }}
+                      >
+                        {localDbStatus.busy ? 'Connecting…' : 'Connect & Test'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                <div className="form-row">
+                  <div className="form-label-col">
+                    <span className="setting-title">Java JDBC Driver JARs</span>
+                    <span className="setting-desc">Auto-included on javac/java classpath when running Java projects on macOS</span>
+                  </div>
+                  <div className="form-input-col" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {['mysql', 'sqlite', 'postgres'].map((drv) => (
+                        <button
+                          key={drv}
+                          type="button"
+                          disabled={localDbStatus.busy}
+                          className="btn-cyber-secondary"
+                          onClick={() => handleInstallJdbcFromSettings(drv)}
+                          style={{ textTransform: 'uppercase', fontSize: '11.5px', padding: '6px 12px' }}
+                        >
+                          + Install {drv} JDBC JAR
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="btn-cyber-secondary"
+                        onClick={() => {
+                          const javaCode = `import java.sql.*;\n\npublic class JdbcDemo {\n  public static void main(String[] args) {\n    String url = "jdbc:mysql://${localDbForm.host}:${localDbForm.port}/${localDbForm.database}";\n    String user = "${localDbForm.user}";\n    String password = "${localDbForm.password}";\n\n    try (Connection conn = DriverManager.getConnection(url, user, password);\n         Statement stmt = conn.createStatement();\n         ResultSet rs = stmt.executeQuery("SHOW TABLES")) {\n      System.out.println("Connected to MySQL via JDBC!");\n      while (rs.next()) {\n        System.out.println("Table: " + rs.getString(1));\n      }\n    } catch (SQLException e) {\n      e.printStackTrace();\n    }\n  }\n}\n`;
+                          handleAddFile('JdbcDemo.java', javaCode);
+                          dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' });
+                        }}
+                        style={{ fontSize: '11.5px', padding: '6px 12px', color: '#4edea3', borderColor: 'rgba(78,222,163,0.4)' }}
+                      >
+                        Create JdbcDemo.java
+                      </button>
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                      Installed JARs: {localDbStatus.jars.length > 0 ? localDbStatus.jars.join(', ') : 'None yet (click Install above)'}
+                    </div>
+                    {localDbStatus.message && (
+                      <div style={{ fontSize: '12px', padding: '8px 10px', borderRadius: '6px', background: 'rgba(255,255,255,0.05)' }}>
+                        {localDbStatus.message}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 

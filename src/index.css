@@ -773,8 +773,8 @@ body.liquid-glass-ui {
 .liquid-glass-ui .app-container,
 .liquid-glass-ui .settings-page-wrapper {
   background: var(--liquid-mesh-bg, transparent) !important;
-  gap: 8px;
-  padding: 8px;
+  gap: 5px;
+  padding: 5px;
   box-sizing: border-box;
 }
 
@@ -790,7 +790,21 @@ body.liquid-glass-ui {
 }
 
 .liquid-glass-ui .app-body {
-  gap: 8px;
+  gap: 0px;
+}
+
+.liquid-glass-ui .horizontal-resizer {
+  width: 6px !important;
+  min-width: 6px !important;
+}
+
+.liquid-glass-ui .vertical-resizer {
+  height: 6px !important;
+  min-height: 6px !important;
+}
+
+.liquid-glass-ui .split-editor-output {
+  gap: 0px !important;
 }
 
 .liquid-glass-ui .explorer-container,
