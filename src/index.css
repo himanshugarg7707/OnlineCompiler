@@ -751,54 +751,41 @@ button:active {
 /* ─── Apple Liquid Glass Ecosystem Theme ───────────────────────────────── */
 :root[data-theme="liquid-glass"],
 [data-theme="liquid-glass"] {
-  --bg-primary: #0B0E15;
-  --bg-secondary: rgba(24, 28, 35, 0.78);
-  --bg-tertiary: rgba(28, 32, 39, 0.75);
-  --bg-elevated: rgba(38, 42, 50, 0.85);
-  --bg-glass: rgba(28, 32, 39, 0.75);
-  --border-primary: rgba(65, 71, 84, 0.45);
-  --border-secondary: rgba(65, 71, 84, 0.30);
-  --border-accent: rgba(170, 199, 255, 0.48);
-  --text-primary: #E0E2ED;
-  --text-secondary: #C0C6D6;
-  --text-muted: #8B91A0;
-  --text-accent: #AAC7FF;
-  --accent-cyan: #0070E0;
-  --accent-purple: #B281FF;
-  --accent-green: #30D158;
-  --accent-orange: #FFB691;
-  --accent-red: #FFB4AB;
-  --accent-yellow: #FFD60A;
-  --btn-run-bg: #0070E0;
-  --btn-run-color: #FFFFFF;
-  --btn-run-glow: 0 8px 22px rgba(0, 112, 224, 0.32);
-  --btn-run-hover-shadow: 0 10px 26px rgba(62, 144, 255, 0.45);
-  --btn-run-border: 1px solid rgba(170, 199, 255, 0.35);
+  --bg-primary: #070b14;
+  --bg-secondary: rgba(18, 25, 44, 0.56);
+  --bg-tertiary: rgba(25, 34, 58, 0.48);
+  --bg-elevated: rgba(34, 46, 78, 0.68);
+  --bg-glass: rgba(18, 25, 44, 0.52);
+  --border-primary: rgba(255, 255, 255, 0.16);
+  --border-accent: rgba(125, 211, 252, 0.48);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
 }
 
 .liquid-glass-ui body,
 body.liquid-glass-ui {
-  background: var(--liquid-mesh-bg, radial-gradient(circle at 18% 12%, rgba(0, 112, 224, 0.14), transparent 42%), radial-gradient(circle at 82% 88%, rgba(170, 199, 255, 0.08), transparent 45%), #0B0E15) !important;
+  background: var(--liquid-mesh-bg, radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.25), transparent 45%), radial-gradient(circle at 80% 30%, rgba(168, 85, 247, 0.22), transparent 45%), #070b14) !important;
   background-attachment: fixed !important;
 }
 
 .liquid-glass-ui .app-container,
 .liquid-glass-ui .settings-page-wrapper {
   background: var(--liquid-mesh-bg, transparent) !important;
-  gap: 8px;
-  padding: 8px;
+  gap: 5px;
+  padding: 5px;
   box-sizing: border-box;
 }
 
 .liquid-glass-ui .app-header,
 .liquid-glass-ui .settings-page-header,
 .liquid-glass-ui .status-bar {
-  background: rgba(28, 32, 39, 0.75) !important;
-  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  border: 1px solid rgba(65, 71, 84, 0.42) !important;
-  border-radius: var(--liquid-radius, 16px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.42) !important;
+  background: rgba(18, 24, 42, 0.52) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 30px rgba(0, 0, 0, 0.35) !important;
 }
 
 .liquid-glass-ui .app-body {
@@ -824,23 +811,23 @@ body.liquid-glass-ui {
 .liquid-glass-ui .code-editor-container,
 .liquid-glass-ui .output-panel,
 .liquid-glass-ui .practice-container {
-  background: rgba(28, 32, 39, 0.72) !important;
-  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  border: 1px solid rgba(65, 71, 84, 0.42) !important;
-  border-radius: var(--liquid-radius, 16px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+  background: rgba(16, 22, 38, 0.5) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
   overflow: hidden;
 }
 
 .liquid-glass-ui .settings-sidebar,
 .liquid-glass-ui .settings-content-area {
-  background: rgba(28, 32, 39, 0.72) !important;
-  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  border: 1px solid rgba(65, 71, 84, 0.42) !important;
-  border-radius: var(--liquid-radius, 16px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.45) !important;
+  background: rgba(16, 22, 38, 0.5) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   min-height: 0;
@@ -851,12 +838,12 @@ body.liquid-glass-ui {
   width: 52px !important;
   min-width: 52px !important;
   padding: 6px 0 !important;
-  background: rgba(28, 32, 39, 0.75) !important;
-  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
-  border: 1px solid rgba(65, 71, 84, 0.42) !important;
-  border-radius: var(--liquid-radius, 16px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 36px rgba(0, 0, 0, 0.42) !important;
+  background: rgba(16, 22, 38, 0.54) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-radius: var(--liquid-radius, 18px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 36px rgba(0, 0, 0, 0.38) !important;
   overflow: hidden;
 }
 
@@ -888,14 +875,6 @@ body.liquid-glass-ui {
 .liquid-glass-ui .monaco-editor-background,
 .liquid-glass-ui .monaco-editor .minimap {
   background: transparent !important;
-}
-
-.liquid-glass-ui .monaco-editor .sticky-widget {
-  background: rgba(24, 28, 35, 0.88) !important;
-  backdrop-filter: blur(16px) saturate(160%) !important;
-  -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
-  border-bottom: 1px solid rgba(65, 71, 84, 0.45) !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
 }
 
 /* Transparent Floating Resizer Gaps */
@@ -952,11 +931,10 @@ body.liquid-glass-ui {
 }
 
 .liquid-glass-ui .file-tab.active {
-  background: rgba(49, 53, 61, 0.92) !important;
-  border: 1px solid rgba(65, 71, 84, 0.55) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.28) !important;
-  color: #E0E2ED !important;
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.32) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(0, 0, 0, 0.22) !important;
 }
 
 .liquid-glass-ui .file-tab.active::after {
