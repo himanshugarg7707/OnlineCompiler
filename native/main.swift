@@ -122,9 +122,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(red: 0.043, green: 0.055, blue: 0.082, alpha: 1.0)
-        window.standardWindowButton(.closeButton)?.isHidden = true
-        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        window.standardWindowButton(.zoomButton)?.isHidden = true
+        let toolbar = NSToolbar(identifier: "FullCodeUnifiedToolbar")
+        toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar
+        if #available(macOS 11.0, *) {
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .none
+        }
         window.collectionBehavior = [.fullScreenPrimary]
         window.minSize = NSSize(width: 860, height: 540)
         window.isReleasedWhenClosed = false
