@@ -567,26 +567,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let zoomPercent = Int(round(currentZoom * 100))
         let zoomSubmenu = NSMenu()
 
-        let zoomInItem = NSMenuItem(title: "Zoom In (⌘+)", action: #selector(handleZoomIn), keyEquivalent: "=")
+        let zoomInItem = NSMenuItem(title: "Zoom In (⌘+)", action: #selector(handleZoomIn), keyEquivalent: "")
         zoomInItem.target = self
         zoomSubmenu.addItem(zoomInItem)
 
-        let zoomOutItem = NSMenuItem(title: "Zoom Out (⌘-)", action: #selector(handleZoomOut), keyEquivalent: "-")
+        let zoomOutItem = NSMenuItem(title: "Zoom Out (⌘-)", action: #selector(handleZoomOut), keyEquivalent: "")
         zoomOutItem.target = self
         zoomSubmenu.addItem(zoomOutItem)
 
-        let resetZoomItem = NSMenuItem(title: "Actual Size 100% (⌘0)", action: #selector(handleActualSize), keyEquivalent: "0")
+        let resetZoomItem = NSMenuItem(title: "Actual Size 100% (⌘0)", action: #selector(handleActualSize), keyEquivalent: "")
         resetZoomItem.target = self
         zoomSubmenu.addItem(resetZoomItem)
 
         zoomSubmenu.addItem(NSMenuItem.separator())
-        let zoomLevels: [CGFloat] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        let zoomLevels: [CGFloat] = [0.5, 0.65, 0.75, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.25, 1.5, 1.75, 2.0]
         for lvl in zoomLevels {
             let p = Int(round(lvl * 100))
             let pItem = NSMenuItem(title: "\(p)%", action: #selector(handleSetZoomLevel(_:)), keyEquivalent: "")
             pItem.target = self
             pItem.representedObject = lvl
-            if abs(currentZoom - lvl) < 0.05 {
+            if abs(currentZoom - lvl) < 0.025 {
                 pItem.state = .on
             }
             zoomSubmenu.addItem(pItem)
@@ -1217,11 +1217,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
     // ── Zoom Management ──────────────────────────────────────────────────────
     @objc func handleZoomIn() {
-        setZoom(min(currentZoom + 0.15, 3.0))
+        let nextZoom = (min(currentZoom + 0.05, 3.0) * 100).rounded() / 100
+        setZoom(nextZoom)
     }
 
     @objc func handleZoomOut() {
-        setZoom(max(currentZoom - 0.15, 0.4))
+        let nextZoom = (max(currentZoom - 0.05, 0.5) * 100).rounded() / 100
+        setZoom(nextZoom)
     }
 
     @objc func handleActualSize() {
