@@ -1050,31 +1050,35 @@ body.liquid-glass-ui {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 40px rgba(0, 0, 0, 0.42) !important;
 }
 
-/* Keep the animated mesh visible behind both code and PDF split panes. */
+/* One glass surface spans both code panes and the PDF viewer. */
 .liquid-glass-ui .split-pane-container {
-  background: var(--liquid-mesh-bg) !important;
+  background: rgba(13, 20, 37, 0.24) !important;
   gap: 0;
   padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--liquid-radius, 18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
 }
 
 .liquid-glass-ui .split-left-pane,
 .liquid-glass-ui .split-right-pane {
-  background: rgba(13, 20, 37, 0.48) !important;
-  background: linear-gradient(140deg,
-    color-mix(in srgb, var(--liquid-primary) 13%, transparent),
-    rgba(13, 20, 37, 0.4) 44%,
-    color-mix(in srgb, var(--liquid-secondary) 11%, transparent)) !important;
-  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  border-radius: var(--liquid-radius, 18px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.3);
+  background: rgba(13, 20, 37, 0.24) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
 .liquid-glass-ui .split-pane .code-editor-container,
 .liquid-glass-ui .split-pane .output-panel {
-  background: rgba(12, 19, 35, 0.2) !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border: 0 !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 

@@ -21,6 +21,7 @@ import './SplitPaneContainer.css';
 // Monaco themes mapping matching CodeEditor
 const MONACO_THEMES = {
   'antigravity-google': 'fullcode-antigravity-google',
+  'liquid-glass': 'fullcode-liquid-glass',
   'dark': 'fullcode-antigravity-google',
   'baby-pink': 'fullcode-baby-pink',
   'baby-pink-dark': 'fullcode-baby-pink-dark',

@@ -4,6 +4,7 @@ import { Sparkles, Plus, Copy, Trash2, Code2, X, Check, CornerDownLeft, Heart } 
 import './CodingPet.css';
 
 const SNIPPETS_STORAGE_KEY = 'fullcode_pet_snippets_v1';
+const PET_POS_STORAGE_KEY = 'fullcode_pet_pos_v1';
 
 const DEFAULT_PET_SNIPPETS = [
   {
@@ -21,22 +22,21 @@ const DEFAULT_PET_SNIPPETS = [
 ];
 
 const PET_META = {
-  cat: { label: 'Pixel Cat', emoji: '🐱', color: '#38bdf8' },
-  fox: { label: 'Cyber Fox', emoji: '🦊', color: '#fb923c' },
-  dog: { label: 'Shiba Dog', emoji: '🐶', color: '#fbbf24' },
-  duck: { label: 'Astro Duck', emoji: '🦆', color: '#34d399' },
-  bot: { label: 'Mini Bot', emoji: '🤖', color: '#a78bfa' },
+  cat: { label: 'Shorthair Cat', emoji: '🐱' },
+  fox: { label: 'Red Fox', emoji: '🦊' },
+  dog: { label: 'Shiba Inu', emoji: '🐶' },
+  duck: { label: 'Mallard Duck', emoji: '🦆' },
+  bot: { label: 'Desktop Bot', emoji: '🤖' },
 };
 
-const TYPING_ACTIVITIES = ['trot', 'bounce', 'wag', 'groove'];
+const TYPING_ACTIONS = ['paw-tap', 'tail-swish', 'head-tilt', 'ear-perk'];
 
 const CLICK_REACTIONS = [
-  { anim: 'jump', text: 'Purr-fect code! 🐾' },
-  { anim: 'spin', text: 'Zero bugs today! ✨' },
-  { anim: 'heart', text: 'Love that logic! 💙' },
-  { anim: 'flip', text: 'Ready to ship! 🚀' },
-  { anim: 'wave', text: 'High five! 🖐️' },
-  { anim: 'sparkle', text: 'Snippets tucked safe! 📦' },
+  { anim: 'pounce', text: 'Clean syntax! 🐾' },
+  { anim: 'stretch', text: 'Ready to compile! ✨' },
+  { anim: 'nod', text: 'Double-tap me for snippets 📦' },
+  { anim: 'shake', text: 'Zero bugs on my watch! 💙' },
+  { anim: 'perk', text: 'Keep shipping! 🚀' },
 ];
 
 function loadPetSnippets() {
@@ -50,110 +50,286 @@ function loadPetSnippets() {
   }
 }
 
+function clampPos(x, y) {
+  if (typeof window === 'undefined') return { x: 20, y: 20 };
+  const maxX = Math.max(12, window.innerWidth - 84);
+  const maxY = Math.max(12, window.innerHeight - 92);
+  return {
+    x: Math.min(Math.max(12, x), maxX),
+    y: Math.min(Math.max(12, y), maxY),
+  };
+}
+
+function loadInitialPos() {
+  try {
+    const raw = localStorage.getItem(PET_POS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
+        return clampPos(parsed.x, parsed.y);
+      }
+    }
+  } catch {}
+  if (typeof window !== 'undefined') {
+    return clampPos(window.innerWidth - 96, window.innerHeight - 108);
+  }
+  return { x: 800, y: 500 };
+}
+
 function PetSvg({ petType }) {
   if (petType === 'fox') {
     return (
-      <svg className="pet-svg" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+        <defs>
+          <linearGradient id="foxFur" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ea580c" />
+            <stop offset="65%" stopColor="#c2410c" />
+            <stop offset="100%" stopColor="#9a3412" />
+          </linearGradient>
+          <linearGradient id="foxCream" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#fff7ed" />
+            <stop offset="100%" stopColor="#fed7aa" />
+          </linearGradient>
+        </defs>
+        {/* Ground shadow */}
+        <ellipse cx="38" cy="73" rx="22" ry="3.5" fill="rgba(0,0,0,0.38)" />
+        {/* Fluffy curved tail */}
         <g className="pet-tail">
-          <path d="M44 42 C57 38, 60 24, 52 20 C48 25, 46 33, 42 38 Z" fill="#f97316" />
-          <path d="M52 20 C56 22, 57 26, 53 29 C50 26, 50 23, 52 20 Z" fill="#fff7ed" />
+          <path d="M46 62 C64 60, 74 44, 66 32 C60 36, 56 47, 45 55 Z" fill="url(#foxFur)" />
+          <path d="M66 32 C70 37, 70 43, 64 46 C61 42, 62 36, 66 32 Z" fill="url(#foxCream)" />
         </g>
         <g className="pet-body">
-          <ellipse cx="32" cy="40" rx="14" ry="11" fill="#fb923c" />
-          <ellipse cx="30" cy="43" rx="8" ry="6" fill="#ffedd5" />
-          <polygon points="20,24 16,10 27,18" fill="#ea580c" className="pet-ear-left" />
-          <polygon points="44,24 48,10 37,18" fill="#ea580c" className="pet-ear-right" />
-          <circle cx="32" cy="25" r="12" fill="#fb923c" />
-          <path d="M22 27 Q32 35 42 27 Q37 36 32 36 Q27 36 22 27 Z" fill="#fff7ed" />
-          <circle cx="27" cy="24" r="2.1" fill="#0f172a" className="pet-eye" />
-          <circle cx="37" cy="24" r="2.1" fill="#0f172a" className="pet-eye" />
-          <circle cx="32" cy="29" r="2" fill="#0f172a" />
+          {/* Hind haunch & seated torso */}
+          <ellipse cx="40" cy="57" rx="14" ry="13" fill="url(#foxFur)" />
+          <path d="M27 42 C25 56, 27 68, 36 69 L42 69 C45 58, 44 45, 38 39 Z" fill="url(#foxFur)" />
+          {/* Cream chest */}
+          <path d="M30 41 C28 50, 29 59, 34 62 C38 59, 39 50, 36 41 Z" fill="url(#foxCream)" />
+          {/* Front legs & dark paws */}
+          <rect x="29" y="54" width="4.5" height="16" rx="2.2" fill="#c2410c" className="pet-leg-left" />
+          <rect x="36" y="54" width="4.5" height="16" rx="2.2" fill="#c2410c" className="pet-leg-right" />
+          <ellipse cx="31.2" cy="70.5" rx="3" ry="1.8" fill="#1c1917" />
+          <ellipse cx="38.2" cy="70.5" rx="3" ry="1.8" fill="#1c1917" />
+          {/* Head */}
+          <g className="pet-head">
+            <polygon points="22,25 18,9 30,19" fill="#9a3412" className="pet-ear-left" />
+            <polygon points="21,22 19,12 27,19" fill="#292524" className="pet-ear-left" />
+            <polygon points="44,25 48,9 36,19" fill="#9a3412" className="pet-ear-right" />
+            <polygon points="45,22 47,12 39,19" fill="#292524" className="pet-ear-right" />
+            <ellipse cx="33" cy="29" rx="13.5" ry="11.5" fill="url(#foxFur)" />
+            {/* Cheek fur & muzzle */}
+            <path d="M20 31 Q26 40 33 40 Q40 40 46 31 Q39 34 33 34 Q27 34 20 31 Z" fill="url(#foxCream)" />
+            <path d="M29 33 Q33 39 37 33 Z" fill="url(#foxCream)" />
+            {/* Eyes */}
+            <ellipse cx="27.5" cy="27.5" rx="2.2" ry="2.5" fill="#1c1917" />
+            <ellipse cx="38.5" cy="27.5" rx="2.2" ry="2.5" fill="#1c1917" />
+            <circle cx="28.1" cy="26.7" r="0.8" fill="#ffffff" />
+            <circle cx="39.1" cy="26.7" r="0.8" fill="#ffffff" />
+            {/* Nose */}
+            <ellipse cx="33" cy="34.5" rx="2.2" ry="1.6" fill="#0c0a09" />
+          </g>
         </g>
-        <rect x="22" y="48" width="5" height="7" rx="2.5" fill="#ea580c" className="pet-leg-left" />
-        <rect x="37" y="48" width="5" height="7" rx="2.5" fill="#ea580c" className="pet-leg-right" />
       </svg>
     );
   }
 
   if (petType === 'dog') {
     return (
-      <svg className="pet-svg" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+        <defs>
+          <linearGradient id="shibaFur" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#f59e0b" />
+            <stop offset="70%" stopColor="#d97706" />
+            <stop offset="100%" stopColor="#b45309" />
+          </linearGradient>
+          <linearGradient id="shibaCream" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#fffbeb" />
+            <stop offset="100%" stopColor="#fde68a" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="38" cy="73" rx="22" ry="3.5" fill="rgba(0,0,0,0.38)" />
+        {/* Curled Shiba tail */}
         <g className="pet-tail">
-          <path d="M44 39 Q56 28 50 22 Q45 26 42 35 Z" fill="#f59e0b" />
+          <path d="M49 58 C62 56, 66 41, 56 38 C50 37, 48 45, 53 48" stroke="#d97706" strokeWidth="7" fill="none" strokeLinecap="round" />
+          <path d="M55 39 C51 40, 50 45, 53 47" stroke="#fef3c7" strokeWidth="3.5" fill="none" strokeLinecap="round" />
         </g>
         <g className="pet-body">
-          <ellipse cx="32" cy="40" rx="14" ry="11" fill="#fbbf24" />
-          <ellipse cx="31" cy="43" rx="8" ry="6" fill="#fef3c7" />
-          <ellipse cx="20" cy="24" rx="4.5" ry="8" transform="rotate(15 20 24)" fill="#d97706" className="pet-ear-left" />
-          <ellipse cx="44" cy="24" rx="4.5" ry="8" transform="rotate(-15 44 24)" fill="#d97706" className="pet-ear-right" />
-          <circle cx="32" cy="25" r="12" fill="#fbbf24" />
-          <ellipse cx="32" cy="29" rx="7" ry="5" fill="#fef3c7" />
-          <circle cx="27" cy="23" r="2.2" fill="#0f172a" className="pet-eye" />
-          <circle cx="37" cy="23" r="2.2" fill="#0f172a" className="pet-eye" />
-          <ellipse cx="32" cy="27.5" rx="2.5" ry="1.8" fill="#0f172a" />
-          <path d="M30 31 Q32 35 34 31" fill="#fb7185" />
+          <ellipse cx="41" cy="57" rx="14" ry="12.5" fill="url(#shibaFur)" />
+          <path d="M26 42 C24 56, 26 68, 36 69 L44 69 C46 57, 44 45, 38 39 Z" fill="url(#shibaFur)" />
+          <path d="M29 41 C27 51, 28 60, 34 63 C38 60, 39 50, 36 41 Z" fill="url(#shibaCream)" />
+          <rect x="28.5" y="54" width="5" height="16" rx="2.5" fill="#d97706" className="pet-leg-left" />
+          <rect x="36" y="54" width="5" height="16" rx="2.5" fill="#d97706" className="pet-leg-right" />
+          <ellipse cx="31" cy="70.5" rx="3.2" ry="2" fill="#fef3c7" />
+          <ellipse cx="38.5" cy="70.5" rx="3.2" ry="2" fill="#fef3c7" />
+          {/* Collar */}
+          <path d="M26 40 Q34 44 42 40" stroke="#ef4444" strokeWidth="3" fill="none" strokeLinecap="round" />
+          <circle cx="34" cy="43" r="2.2" fill="#fbbf24" />
+          <g className="pet-head">
+            <polygon points="21,23 19,10 29,18" fill="#b45309" className="pet-ear-left" />
+            <polygon points="22,21 21,13 27,18" fill="#fde68a" className="pet-ear-left" />
+            <polygon points="45,23 47,10 37,18" fill="#b45309" className="pet-ear-right" />
+            <polygon points="44,21 45,13 39,18" fill="#fde68a" className="pet-ear-right" />
+            <ellipse cx="33" cy="28" rx="14" ry="12" fill="url(#shibaFur)" />
+            <path d="M21 31 Q27 40 33 40 Q39 40 45 31 Q39 33 33 33 Q27 33 21 31 Z" fill="url(#shibaCream)" />
+            <ellipse cx="33" cy="34" rx="5.5" ry="4.5" fill="url(#shibaCream)" />
+            <circle cx="27.5" cy="26" r="2.2" fill="#1c1917" />
+            <circle cx="38.5" cy="26" r="2.2" fill="#1c1917" />
+            <circle cx="28.2" cy="25.2" r="0.75" fill="#ffffff" />
+            <circle cx="39.2" cy="25.2" r="0.75" fill="#ffffff" />
+            <ellipse cx="33" cy="32.5" rx="2.4" ry="1.7" fill="#1c1917" />
+            <path d="M30.5 35.5 Q33 37.5 35.5 35.5" stroke="#1c1917" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+          </g>
         </g>
-        <rect x="22" y="48" width="5" height="7" rx="2.5" fill="#d97706" className="pet-leg-left" />
-        <rect x="37" y="48" width="5" height="7" rx="2.5" fill="#d97706" className="pet-leg-right" />
       </svg>
     );
   }
 
   if (petType === 'duck') {
     return (
-      <svg className="pet-svg" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
-        <g className="pet-body">
-          <ellipse cx="33" cy="41" rx="14" ry="11" fill="#fde047" />
-          <ellipse cx="38" cy="41" rx="8" ry="5" fill="#facc15" className="pet-tail" />
-          <circle cx="29" cy="24" r="11" fill="#fef08a" />
-          <path d="M17 24 Q10 25 16 29 Q21 29 22 25 Z" fill="#f97316" />
-          <circle cx="26" cy="22" r="2.1" fill="#0f172a" className="pet-eye" />
-          <path d="M26 13 Q30 9 33 14" stroke="#facc15" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+        <defs>
+          <linearGradient id="mallardHead" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#10b981" />
+            <stop offset="100%" stopColor="#065f46" />
+          </linearGradient>
+          <linearGradient id="mallardBody" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#94a3b8" />
+            <stop offset="100%" stopColor="#475569" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="40" cy="73" rx="20" ry="3.5" fill="rgba(0,0,0,0.38)" />
+        {/* Legs */}
+        <g className="pet-leg-left">
+          <line x1="34" y1="59" x2="33" y2="70" stroke="#ea580c" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M28 71 L35 71 L32 69 Z" fill="#ea580c" />
         </g>
-        <rect x="25" y="50" width="4" height="6" rx="2" fill="#f97316" className="pet-leg-left" />
-        <rect x="35" y="50" width="4" height="6" rx="2" fill="#f97316" className="pet-leg-right" />
+        <g className="pet-leg-right">
+          <line x1="44" y1="59" x2="45" y2="70" stroke="#ea580c" strokeWidth="2.8" strokeLinecap="round" />
+          <path d="M40 71 L47 71 L44 69 Z" fill="#ea580c" />
+        </g>
+        <g className="pet-body">
+          {/* Tail feathers */}
+          <path d="M52 50 L66 43 L60 54 Z" fill="#334155" className="pet-tail" />
+          {/* Body */}
+          <ellipse cx="41" cy="51" rx="17" ry="12" fill="url(#mallardBody)" />
+          {/* Chestnut breast */}
+          <path d="M25 46 C24 55, 29 61, 36 62 C38 55, 37 46, 31 43 Z" fill="#7c2d12" />
+          {/* Wing */}
+          <ellipse cx="44" cy="51" rx="11" ry="6.5" fill="#64748b" className="pet-tail" />
+          <path d="M40 51 L51 50" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
+          {/* Neck + White collar */}
+          <rect x="26" y="31" width="10" height="12" rx="5" fill="url(#mallardHead)" />
+          <path d="M26 40 Q31 42.5 36 40" stroke="#f8fafc" strokeWidth="2.2" fill="none" />
+          {/* Head & Bill */}
+          <g className="pet-head">
+            <circle cx="30" cy="25" r="9.5" fill="url(#mallardHead)" />
+            <path d="M21 24 Q11 25 12 28.5 Q16 30.5 22 28 Z" fill="#eab308" />
+            <circle cx="27.5" cy="23.5" r="2" fill="#0f172a" />
+            <circle cx="28" cy="22.8" r="0.7" fill="#ffffff" />
+          </g>
+        </g>
       </svg>
     );
   }
 
   if (petType === 'bot') {
     return (
-      <svg className="pet-svg" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+        <defs>
+          <linearGradient id="botMetal" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#64748b" />
+            <stop offset="50%" stopColor="#334155" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+        </defs>
+        <ellipse cx="40" cy="73" rx="19" ry="3.5" fill="rgba(0,0,0,0.38)" />
         <g className="pet-body">
-          <line x1="32" y1="8" x2="32" y2="15" stroke="#a78bfa" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="32" cy="7" r="3" fill="#38bdf8" className="pet-tail" />
-          <rect x="18" y="15" width="28" height="21" rx="7" fill="#334155" stroke="#a78bfa" strokeWidth="2" />
-          <rect x="22" y="20" width="20" height="10" rx="4" fill="#0f172a" />
-          <circle cx="27" cy="25" r="2.3" fill="#38bdf8" className="pet-eye" />
-          <circle cx="37" cy="25" r="2.3" fill="#38bdf8" className="pet-eye" />
-          <rect x="21" y="38" width="22" height="13" rx="5" fill="#475569" stroke="#a78bfa" strokeWidth="1.5" />
-          <circle cx="32" cy="44" r="3" fill="#38bdf8" opacity="0.8" />
+          {/* Legs */}
+          <rect x="30" y="60" width="6" height="10" rx="2.5" fill="#475569" className="pet-leg-left" />
+          <rect x="44" y="60" width="6" height="10" rx="2.5" fill="#475569" className="pet-leg-right" />
+          <rect x="28" y="68" width="10" height="4" rx="2" fill="#1e293b" />
+          <rect x="42" y="68" width="10" height="4" rx="2" fill="#1e293b" />
+          {/* Arms */}
+          <rect x="19" y="42" width="6" height="14" rx="3" fill="#475569" className="pet-ear-left" />
+          <rect x="55" y="42" width="6" height="14" rx="3" fill="#475569" className="pet-ear-right" />
+          {/* Torso */}
+          <rect x="26" y="40" width="28" height="22" rx="7" fill="url(#botMetal)" stroke="#94a3b8" strokeWidth="1.2" />
+          <circle cx="40" cy="51" r="4.5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+          <circle cx="40" cy="51" r="2" fill="#38bdf8" className="pet-tail" />
+          {/* Head */}
+          <g className="pet-head">
+            <line x1="40" y1="10" x2="40" y2="17" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="40" cy="9" r="3" fill="#38bdf8" className="pet-tail" />
+            <rect x="23" y="17" width="34" height="22" rx="8" fill="url(#botMetal)" stroke="#94a3b8" strokeWidth="1.2" />
+            <rect x="27" y="22" width="26" height="12" rx="4.5" fill="#090d16" />
+            <ellipse cx="34" cy="28" rx="2.6" ry="3" fill="#38bdf8" />
+            <ellipse cx="46" cy="28" rx="2.6" ry="3" fill="#38bdf8" />
+            <circle cx="34.8" cy="27" r="0.9" fill="#e0f2fe" />
+            <circle cx="46.8" cy="27" r="0.9" fill="#e0f2fe" />
+          </g>
         </g>
-        <rect x="24" y="51" width="5" height="5" rx="2" fill="#64748b" className="pet-leg-left" />
-        <rect x="35" y="51" width="5" height="5" rx="2" fill="#64748b" className="pet-leg-right" />
       </svg>
     );
   }
 
-  // Default: Pixel Cat
+  // Default: Realistic Shorthair Cat (sitting full-body silhouette)
   return (
-    <svg className="pet-svg" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+    <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
+      <defs>
+        <linearGradient id="catCoat" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#475569" />
+          <stop offset="55%" stopColor="#334155" />
+          <stop offset="100%" stopColor="#1e293b" />
+        </linearGradient>
+        <linearGradient id="catChest" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f1f5f9" />
+          <stop offset="100%" stopColor="#cbd5e1" />
+        </linearGradient>
+      </defs>
+      {/* Ground shadow */}
+      <ellipse cx="38" cy="73" rx="21" ry="3.5" fill="rgba(0,0,0,0.4)" />
+      {/* Articulated curved tail */}
       <g className="pet-tail">
-        <path d="M44 42 Q56 34 52 22" stroke="#7dd3fc" strokeWidth="4.5" fill="none" strokeLinecap="round" />
+        <path d="M48 63 C63 62, 69 49, 63 38 C60 33, 55 35, 57 41" stroke="#334155" strokeWidth="5.5" fill="none" strokeLinecap="round" />
+        <path d="M57 40 C56 37, 59 35, 61 37" stroke="#f1f5f9" strokeWidth="3.5" fill="none" strokeLinecap="round" />
       </g>
       <g className="pet-body">
-        <ellipse cx="32" cy="41" rx="13" ry="10.5" fill="#38bdf8" />
-        <ellipse cx="32" cy="43" rx="7.5" ry="6" fill="#e0f2fe" />
-        <polygon points="20,23 17,11 27,18" fill="#0284c7" className="pet-ear-left" />
-        <polygon points="44,23 47,11 37,18" fill="#0284c7" className="pet-ear-right" />
-        <circle cx="32" cy="25" r="12" fill="#38bdf8" />
-        <circle cx="27" cy="24" r="2.1" fill="#0f172a" className="pet-eye" />
-        <circle cx="37" cy="24" r="2.1" fill="#0f172a" className="pet-eye" />
-        <polygon points="32,27 30,29 34,29" fill="#fb7185" />
-        <path d="M29 30 Q32 32.5 35 30" stroke="#0f172a" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+        {/* Seated body & haunch */}
+        <ellipse cx="42" cy="57" rx="13.5" ry="13" fill="url(#catCoat)" />
+        <path d="M27 42 C25 55, 27 68, 36 69 L44 69 C45 57, 43 44, 38 39 Z" fill="url(#catCoat)" />
+        {/* White tuxedo chest bib */}
+        <path d="M30 41 C28 49, 29 58, 34 61 C38 58, 39 49, 36 41 Z" fill="url(#catChest)" />
+        {/* Front legs & paws */}
+        <rect x="29" y="54" width="4.5" height="15.5" rx="2.2" fill="#334155" className="pet-leg-left" />
+        <rect x="36" y="54" width="4.5" height="15.5" rx="2.2" fill="#334155" className="pet-leg-right" />
+        <ellipse cx="31.2" cy="70.5" rx="3" ry="1.9" fill="#f1f5f9" />
+        <ellipse cx="38.2" cy="70.5" rx="3" ry="1.9" fill="#f1f5f9" />
+        {/* Head */}
+        <g className="pet-head">
+          {/* Pointed ears with inner pink */}
+          <polygon points="21,23 19,9 29,18" fill="#1e293b" className="pet-ear-left" />
+          <polygon points="22,21 21,12 27,18" fill="#fda4af" opacity="0.65" className="pet-ear-left" />
+          <polygon points="45,23 47,9 37,18" fill="#1e293b" className="pet-ear-right" />
+          <polygon points="44,21 45,12 39,18" fill="#fda4af" opacity="0.65" className="pet-ear-right" />
+          {/* Cranium & cheeks */}
+          <ellipse cx="33" cy="28" rx="13.5" ry="11.5" fill="url(#catCoat)" />
+          <ellipse cx="33" cy="33" rx="6" ry="4.5" fill="url(#catChest)" />
+          {/* Expressive amber/green eyes with pupils & catchlight */}
+          <ellipse cx="27.5" cy="26.5" rx="2.7" ry="2.8" fill="#34d399" />
+          <ellipse cx="38.5" cy="26.5" rx="2.7" ry="2.8" fill="#34d399" />
+          <ellipse cx="27.5" cy="26.5" rx="1.2" ry="2.2" fill="#0f172a" />
+          <ellipse cx="38.5" cy="26.5" rx="1.2" ry="2.2" fill="#0f172a" />
+          <circle cx="28.3" cy="25.5" r="0.8" fill="#ffffff" />
+          <circle cx="39.3" cy="25.5" r="0.8" fill="#ffffff" />
+          {/* Nose & mouth */}
+          <polygon points="33,31 31.3,33 34.7,33" fill="#fb7185" />
+          <path d="M30 34.5 Q31.5 36 33 34 Q34.5 36 36 34.5" stroke="#334155" strokeWidth="1.1" fill="none" strokeLinecap="round" />
+          {/* Whiskers */}
+          <line x1="17" y1="30" x2="25" y2="31" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
+          <line x1="16" y1="33" x2="25" y2="33" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
+          <line x1="41" y1="31" x2="49" y2="30" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
+          <line x1="41" y1="33" x2="50" y2="33" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
+        </g>
       </g>
-      <rect x="23" y="49" width="4.5" height="6.5" rx="2.2" fill="#0284c7" className="pet-leg-left" />
-      <rect x="36.5" y="49" width="4.5" height="6.5" rx="2.2" fill="#0284c7" className="pet-leg-right" />
     </svg>
   );
 }
@@ -165,9 +341,10 @@ export default function CodingPet() {
   const petType = PET_META[petConfig.petType] ? petConfig.petType : 'cat';
   const petName = (petConfig.name || 'Byte').trim() || 'Byte';
 
+  const [pos, setPos] = useState(loadInitialPos);
+  const [isDragging, setIsDragging] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
-  const [activityIdx, setActivityIdx] = useState(0);
-  const [walkStep, setWalkStep] = useState(0);
+  const [actionIdx, setActionIdx] = useState(0);
   const [reaction, setReaction] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [snippets, setSnippets] = useState(loadPetSnippets);
@@ -178,6 +355,8 @@ export default function CodingPet() {
 
   const idleTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
+  const tapTimerRef = useRef(null);
+  const dragStateRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
   const wrapRef = useRef(null);
 
   // Persist snippets
@@ -187,23 +366,29 @@ export default function CodingPet() {
     } catch {}
   }, [snippets]);
 
-  // Listen to typing activity — active only while typing, completely still when stopped
+  // Keep pet inside viewport on resize
+  useEffect(() => {
+    const onResize = () => setPos((p) => clampPos(p.x, p.y));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Typing activity: perform in-place actions ONLY while typing, stop completely when idle
   useEffect(() => {
     if (!isEnabled) return;
 
     const handleTyping = () => {
       setIsTyping((wasTyping) => {
         if (!wasTyping) {
-          setActivityIdx((prev) => (prev + 1) % TYPING_ACTIVITIES.length);
+          setActionIdx((prev) => (prev + 1) % TYPING_ACTIONS.length);
         }
         return true;
       });
-      setWalkStep((prev) => (prev + 1) % 8);
 
       if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       idleTimerRef.current = setTimeout(() => {
         setIsTyping(false);
-      }, 1100);
+      }, 1000);
     };
 
     window.addEventListener('fullcode-typing-activity', handleTyping);
@@ -213,7 +398,7 @@ export default function CodingPet() {
     };
   }, [isEnabled]);
 
-  // Close drawer on outside click
+  // Close snippet pocket on outside click
   useEffect(() => {
     if (!drawerOpen) return;
     const onOutside = (e) => {
@@ -225,6 +410,51 @@ export default function CodingPet() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [drawerOpen]);
 
+  // Dragging handlers
+  const handlePointerDown = (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pos.x,
+      origY: pos.y,
+      moved: false,
+    };
+
+    const onMove = (ev) => {
+      const dx = ev.clientX - dragStateRef.current.startX;
+      const dy = ev.clientY - dragStateRef.current.startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        dragStateRef.current.moved = true;
+        setIsDragging(true);
+      }
+      if (dragStateRef.current.moved) {
+        setPos(clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy));
+      }
+    };
+
+    const onUp = (ev) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (dragStateRef.current.moved) {
+        const dx = ev.clientX - dragStateRef.current.startX;
+        const dy = ev.clientY - dragStateRef.current.startY;
+        const finalPos = clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy);
+        setPos(finalPos);
+        try {
+          localStorage.setItem(PET_POS_STORAGE_KEY, JSON.stringify(finalPos));
+        } catch {}
+        setTimeout(() => setIsDragging(false), 30);
+      }
+      dragStateRef.current.active = false;
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const triggerReaction = useCallback(() => {
     const pick = CLICK_REACTIONS[Math.floor(Math.random() * CLICK_REACTIONS.length)];
     setReaction(pick);
@@ -232,7 +462,22 @@ export default function CodingPet() {
     reactionTimerRef.current = setTimeout(() => setReaction(null), 2000);
   }, []);
 
+  // Single tap -> interact only; Double tap -> open/close Snippet Pocket
   const handlePetClick = () => {
+    if (dragStateRef.current.moved || isDragging) return;
+    if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = setTimeout(() => {
+      tapTimerRef.current = null;
+      triggerReaction();
+    }, 210);
+  };
+
+  const handlePetDoubleClick = () => {
+    if (dragStateRef.current.moved || isDragging) return;
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+    }
     triggerReaction();
     setDrawerOpen((prev) => !prev);
   };
@@ -253,7 +498,7 @@ export default function CodingPet() {
     };
     setSnippets((prev) => [item, ...prev]);
     triggerReaction();
-    showToast(`${petName} saved "${item.title}"! 🐾`);
+    showToast(`${petName} saved "${item.title}"!`);
   };
 
   const handleAddManualSnippet = (e) => {
@@ -276,7 +521,7 @@ export default function CodingPet() {
   const handleInsertSnippet = (snip) => {
     window.dispatchEvent(new CustomEvent('fullcode-insert-snippet', { detail: { code: snip.code } }));
     triggerReaction();
-    showToast(`Inserted "${snip.title}" into editor ✨`);
+    showToast(`Inserted "${snip.title}" into editor`);
   };
 
   const handleCopySnippet = async (snip) => {
@@ -307,12 +552,16 @@ export default function CodingPet() {
 
   if (!isEnabled) return null;
 
-  const currentActivity = isTyping ? TYPING_ACTIVITIES[activityIdx] : 'idle';
-  // Gentle back-and-forth step while typing; returns/stays still when stopped
-  const walkX = isTyping ? Math.sin((walkStep / 7) * Math.PI * 2) * 14 : 0;
+  const currentAction = isTyping ? TYPING_ACTIONS[actionIdx] : 'idle';
+  const openBelow = typeof window !== 'undefined' && pos.y < 360;
+  const openRight = typeof window !== 'undefined' && pos.x < 320;
 
   return (
-    <div className="coding-pet-anchor" ref={wrapRef}>
+    <div
+      className={`coding-pet-anchor ${openBelow ? 'pop-below' : 'pop-above'} ${openRight ? 'align-left' : 'align-right'}`}
+      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+      ref={wrapRef}
+    >
       {/* Speech Bubble Reaction */}
       {reaction && (
         <div className="coding-pet-bubble" role="status">
@@ -320,7 +569,7 @@ export default function CodingPet() {
         </div>
       )}
 
-      {/* Snippet Pocket Popover */}
+      {/* Snippet Pocket Popover (opened on Double Tap) */}
       {drawerOpen && (
         <div className="coding-pet-pocket" role="dialog" aria-label={`${petName}'s Snippet Pocket`}>
           <div className="pet-pocket-header">
@@ -332,7 +581,7 @@ export default function CodingPet() {
               </div>
             </div>
             <div className="pet-pocket-header-actions">
-              <button type="button" className="pet-mini-btn" onClick={triggerReaction} title="Pet me for a reaction!">
+              <button type="button" className="pet-mini-btn" onClick={triggerReaction} title="Interact">
                 <Heart size={13} />
               </button>
               <button type="button" className="pet-mini-btn" onClick={() => setDrawerOpen(false)} title="Close">
@@ -341,7 +590,6 @@ export default function CodingPet() {
             </div>
           </div>
 
-          {/* Quick Character Switcher */}
           <div className="pet-type-strip">
             {Object.entries(PET_META).map(([key, meta]) => (
               <button
@@ -356,7 +604,6 @@ export default function CodingPet() {
             ))}
           </div>
 
-          {/* Save Actions */}
           <div className="pet-pocket-actions">
             <button type="button" className="pet-save-btn primary" onClick={handleSaveCurrentCode}>
               <Sparkles size={12} />
@@ -373,7 +620,7 @@ export default function CodingPet() {
               <input
                 type="text"
                 className="pet-input"
-                placeholder="Snippet title (e.g. Binary Search)"
+                placeholder="Snippet title"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
               />
@@ -388,12 +635,11 @@ export default function CodingPet() {
             </form>
           )}
 
-          {/* Stored Snippets List */}
           <div className="pet-snippets-list">
             {snippets.length === 0 ? (
               <div className="pet-empty-msg">
                 <Code2 size={18} />
-                <span>No snippets yet. Save your favorite code here!</span>
+                <span>No snippets yet. Double-tap {petName} anytime to store code!</span>
               </div>
             ) : (
               snippets.map((snip) => (
@@ -423,16 +669,16 @@ export default function CodingPet() {
         </div>
       )}
 
-      {/* Interactive Animated Pet Button */}
+      {/* Full-Shape Draggable Pet (No Circle Container) */}
       <button
         type="button"
-        className={`coding-pet-avatar ${isTyping ? `typing activity-${currentActivity}` : 'idle'} ${reaction ? `react-${reaction.anim}` : ''}`}
-        style={{ transform: `translateX(${walkX.toFixed(1)}px)` }}
+        className={`coding-pet-avatar ${isDragging ? 'dragging' : ''} ${isTyping ? `typing action-${currentAction}` : 'idle'} ${reaction ? `react-${reaction.anim}` : ''}`}
+        onPointerDown={handlePointerDown}
         onClick={handlePetClick}
-        title={`${petName} (${PET_META[petType].label}) — ${isTyping ? 'Typing with you!' : 'Resting still'} · Click for reactions & snippets`}
+        onDoubleClick={handlePetDoubleClick}
+        title={`${petName} (${PET_META[petType].label}) · Drag to move · Tap to interact · Double-tap for snippets`}
         aria-label={`Coding Pet ${petName}`}
       >
-        {isTyping && <span className="pet-typing-spark" aria-hidden="true">✦</span>}
         <PetSvg petType={petType} />
       </button>
     </div>
