@@ -12,6 +12,7 @@ import {
   getFileMimeType,
 } from '../services/languageDetector';
 import { sanitizeFilenameIdentifier, syncJavaClassWithFilename } from '../services/identifierSanitizer';
+import { splitNotebookCells } from '../services/notebookExportService';
 import { executeCode, isLocalEnvironment } from '../services/judge0Service';
 import { recordMistake } from '../services/mistakeTrackerService';
 import { explainError, explainCode, generateInputs, getLogicHint, chatWithAI, extractFileEditProposal } from '../services/aiService';
@@ -2348,11 +2349,45 @@ export function AppProvider({ children }) {
 
       showToast('Packaging ZIP archive... 📦');
 
+      const reservedJavaFolders = new Set(filesToInclude.flatMap((file) => {
+        const match = file.name.split('/').pop().match(/^(java_\d+)\.ipynb$/i);
+        return match ? [match[1].toLowerCase()] : [];
+      }));
+      const usedJavaFolders = new Set();
+      let exportedCount = 0;
       filesToInclude.forEach((file) => {
         const filePath = targetFolder && file.name.startsWith(`${targetFolder}/`)
           ? file.name.slice(targetFolder.length + 1)
           : file.name;
+        if (/\.ipynb$/i.test(filePath) && (
+          file.language?.notebookLanguage === 'java' || /java/i.test(filePath.split('/').pop())
+        )) {
+          try {
+            const notebook = JSON.parse(file.content);
+            if (Array.isArray(notebook.cells) &&
+                (notebook.metadata?.kernelspec?.language === 'java' || file.language?.notebookLanguage === 'java')) {
+              const numberedNotebook = filePath.split('/').pop().match(/^(java_\d+)\.ipynb$/i);
+              const preferredFolder = numberedNotebook?.[1].toLowerCase() || null;
+              let number = Number(numberedNotebook?.[1].match(/\d+$/)?.[0]) || 1;
+              let folder = `java_${String(number).padStart(2, '0')}`;
+              while (usedJavaFolders.has(folder) || (reservedJavaFolders.has(folder) && folder !== preferredFolder)) {
+                number++;
+                folder = `java_${String(number).padStart(2, '0')}`;
+              }
+              usedJavaFolders.add(folder);
+              const split = splitNotebookCells(notebook, 'java', `${folder}.ipynb`);
+              split.files.filter((part) => part.type === 'code').forEach((part) => {
+                zip.file(`${folder}/${part.fileName}`, part.content);
+                exportedCount++;
+              });
+              return;
+            }
+          } catch (error) {
+            console.warn('Keeping invalid notebook in workspace export:', filePath, error);
+          }
+        }
         zip.file(filePath, file.content);
+        exportedCount++;
       });
 
       const zipBlob = await zip.generateAsync({ type: 'blob' });
@@ -2366,7 +2401,7 @@ export function AppProvider({ children }) {
       document.body.removeChild(anchor);
       URL.revokeObjectURL(url);
 
-      showToast(`Downloaded ${zipFileName} (${filesToInclude.length} files) 📦`);
+      showToast(`Downloaded ${zipFileName} (${exportedCount} files) 📦`);
     } catch (err) {
       console.error('Failed to generate ZIP:', err);
       showToast(`Error generating ZIP: ${err.message}`);

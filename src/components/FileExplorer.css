@@ -99,6 +99,30 @@
 }
 
 /* Notebook Dropdown & Button Group */
+.java-notebook-picker {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border-primary, #30363d);
+  background: var(--bg-tertiary, #1c2333);
+  font-size: 12px;
+}
+
+.java-notebook-picker > span { color: var(--text-secondary, #9ca3af); }
+.java-notebook-picker-list { display: grid; gap: 6px; max-height: 180px; overflow: auto; }
+.java-notebook-picker-list label { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.java-notebook-picker-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.java-notebook-picker-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.java-notebook-picker-actions button {
+  padding: 5px 8px;
+  border: 1px solid var(--border-primary, #30363d);
+  border-radius: 5px;
+  background: var(--bg-secondary, #161b22);
+  color: var(--text-primary, #fff);
+  cursor: pointer;
+}
+.java-notebook-picker-actions button:disabled { opacity: .5; cursor: default; }
+
 .notebook-btn-dropdown-group {
   position: relative;
   display: inline-flex;

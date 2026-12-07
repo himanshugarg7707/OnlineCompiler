@@ -1,9 +1,51 @@
 // ─── Notebook Export & Multi-File Split Service ──────────────────────────────
-// Splits notebook code cells into individual language files (java_01.java, java_02.java, etc.)
-// packaged inside a dedicated language folder (.zip) or extracted to the workspace.
+// Copies Java source files into notebook cells and restores notebook cells to files.
 
 import JSZip from 'jszip';
-import { syncJavaClassWithFilename, sanitizeFilenameIdentifier } from './identifierSanitizer';
+import { sanitizeFilenameIdentifier } from './identifierSanitizer';
+
+function matchJavaPublicClassToFilename(source, fileName) {
+  const stem = fileName.split('/').pop().replace(/\.java$/i, '');
+  const match = source.match(/\bpublic\s+(?:final\s+|abstract\s+)?class\s+([A-Za-z_$][\w$]*)/);
+  if (!match || match[1] === stem) return source;
+  const oldName = match[1];
+  return source
+    .replace(match[0], match[0].replace(oldName, stem))
+    .replace(new RegExp(`\\b${oldName}\\s*\\(`, 'g'), (constructor) => constructor.replace(oldName, stem));
+}
+
+export function createJavaNotebookFromFiles(javaFiles) {
+  const selected = (javaFiles || []).filter((file) => /\.java$/i.test(file.name || ''));
+  if (!selected.length) throw new Error('Select at least one Java file');
+  return {
+    cells: selected.map((file) => ({
+      cell_type: 'code',
+      execution_count: null,
+      metadata: { language: 'java', fullcode: { sourceFile: file.name } },
+      outputs: [],
+      source: file.content || '',
+    })),
+    metadata: {
+      kernelspec: { display_name: 'Java', language: 'java', name: 'java' },
+      language_info: { name: 'java', version: '17' },
+      fullcode: { copiedJavaFiles: true },
+    },
+    nbformat: 4,
+    nbformat_minor: 5,
+  };
+}
+
+export function nextJavaNotebookName(files) {
+  const names = new Set((files || []).map((file) => file.name));
+  let index = 1;
+  while (names.has(`java_${String(index).padStart(2, '0')}.ipynb`)) index++;
+  return `java_${String(index).padStart(2, '0')}.ipynb`;
+}
+
+function javaExportFolder(baseFileName) {
+  const stem = String(baseFileName || '').split('/').pop().replace(/\.ipynb$/i, '');
+  return /^java_\d+$/i.test(stem) ? stem.toLowerCase() : 'java_01';
+}
 
 /**
  * Maps a notebook language key to its folder name and standard file extension
@@ -43,30 +85,43 @@ function getCellSource(cell) {
 
 /**
  * Splits all notebook cells into structured standalone files
- * e.g. java_01.java, java_02.java, notes_01.md
+ * Copied Java cells keep their original source filenames.
  */
-export function splitNotebookCells(notebook, langKey = 'python') {
-  const { folder, ext, name } = getLanguageFolderAndExt(langKey);
+export function splitNotebookCells(notebook, langKey = 'python', baseFileName = '') {
+  const language = getLanguageFolderAndExt(langKey);
+  const { ext, name } = language;
+  const folder = ext === 'java' ? javaExportFolder(baseFileName) : language.folder;
   const cells = notebook?.cells || [];
 
   const files = [];
   let codeIndex = 0;
   let mdIndex = 0;
+  const usedNames = new Set();
 
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    const source = getCellSource(cell).trim();
-    if (!source) continue;
+    const source = getCellSource(cell);
+    if (!source.trim()) continue;
 
     if (cell.cell_type === 'code') {
       codeIndex++;
       const paddedNum = String(codeIndex).padStart(2, '0');
-      const fileName = `${folder}_${paddedNum}.${ext}`;
+      const sourceFile = ext === 'java' ? cell.metadata?.fullcode?.sourceFile : null;
+      const originalName = typeof sourceFile === 'string' ? sourceFile.split('/').pop() : '';
+      const preferredName = /^[A-Za-z_$][\w$]*\.java$/.test(originalName)
+        ? originalName : `${language.folder}_${paddedNum}.${ext}`;
+      let fileName = preferredName;
+      let duplicate = 1;
+      while (usedNames.has(fileName.toLowerCase())) {
+        const stem = preferredName.slice(0, -ext.length - 1);
+        fileName = `${stem}_${duplicate++}.${ext}`;
+      }
+      usedNames.add(fileName.toLowerCase());
 
       let processedSource = source;
-      // For Java: if there's a public class, ensure it matches Java_01 or is runnable
-      if (ext === 'java') {
-        processedSource = syncJavaClassWithFilename(processedSource, fileName);
+      // A renamed duplicate must keep its public class and filename aligned.
+      if (ext === 'java' && fileName !== originalName) {
+        processedSource = matchJavaPublicClassToFilename(processedSource, fileName);
       }
 
       files.push({
@@ -76,6 +131,7 @@ export function splitNotebookCells(notebook, langKey = 'python') {
         content: processedSource,
         type: 'code',
         index: codeIndex,
+        sourceFile: sourceFile || null,
       });
     } else if (cell.cell_type === 'markdown') {
       mdIndex++;
@@ -117,19 +173,34 @@ export function splitNotebookCells(notebook, langKey = 'python') {
 
 /**
  * Exports notebook as a structured ZIP archive containing the language folder
- * (e.g. java/java_01.java, java/java_02.java, java/README.md)
+ * Java notebooks download as a simple numbered folder of source files.
  */
 export async function exportNotebookAsSplitZip(notebook, baseFileName = 'notebook', langKey = 'python') {
-  const { folder, files, languageName, codeCount, mdCount } = splitNotebookCells(notebook, langKey);
+  const { folder, ext, files, languageName, codeCount, mdCount } = splitNotebookCells(notebook, langKey, baseFileName);
   const zip = new JSZip();
 
   // Create language folder inside the ZIP
   const langFolder = zip.folder(folder);
 
   // Add all split cell files
-  files.forEach((file) => {
+  files.filter((file) => ext !== 'java' || file.type === 'code').forEach((file) => {
     langFolder.file(file.fileName, file.content);
   });
+
+  // Keep Java exports as a simple folder of source files.
+  if (folder === 'java' || /^java_\d+$/.test(folder)) {
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const zipFileName = `${folder}.zip`;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = zipFileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    return { zipFileName, fileCount: files.filter((file) => file.type === 'code').length };
+  }
 
   // Create an informative README.md
   const readmeContent = `# ${languageName} Workspace Split Export
@@ -172,18 +243,33 @@ ${files.map((f) => `- \`${f.relativePath}\` (${f.type === 'code' ? 'Code File' :
 }
 
 /**
- * Extracts all split notebook cells directly into the active browser workspace
- * creating folder/java_01.java, etc. in the File Explorer
+ * Restores notebook cells to the workspace. Desktop Java files are flat.
  */
-export function extractNotebookToWorkspace(notebook, langKey, handleAddFile, showToast) {
-  const { folder, files, languageName } = splitNotebookCells(notebook, langKey);
+export function extractNotebookToWorkspace(notebook, langKey, handleAddFile, showToast, options = {}) {
+  const { folder, files } = splitNotebookCells(notebook, langKey, options.baseFileName);
+  const flat = Boolean(options.flat);
+  const existing = new Set((options.existingFiles || []).map((file) => file.name.toLowerCase()));
 
   let addedCount = 0;
+  const addedFiles = [];
   files.forEach((file) => {
-    handleAddFile?.(file.relativePath, file.content, null, false);
+    if (flat && file.type !== 'code') return;
+    const originalName = flat ? sanitizeFilenameIdentifier(file.fileName).sanitizedPath : file.relativePath;
+    const dot = originalName.lastIndexOf('.');
+    let name = originalName;
+    let index = 1;
+    while (existing.has(name.toLowerCase())) {
+      name = `${originalName.slice(0, dot)}_copy${index > 1 ? index : ''}${originalName.slice(dot)}`;
+      index++;
+    }
+    existing.add(name.toLowerCase());
+    const content = flat && name !== file.fileName && /\.java$/i.test(name)
+      ? matchJavaPublicClassToFilename(file.content, name) : file.content;
+    handleAddFile?.(name, content, null, false);
+    addedFiles.push({ name, content });
     addedCount++;
   });
 
-  showToast?.(`Extracted ${addedCount} files into workspace folder "${folder}/" 📁`);
-  return { folder, addedCount };
+  showToast?.(flat ? `Saved ${addedCount} Java files to the workspace` : `Extracted ${addedCount} files into "${folder}/"`);
+  return { folder, addedCount, addedFiles };
 }

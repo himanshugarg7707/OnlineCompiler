@@ -1532,6 +1532,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
                 self?.window.toggleFullScreen(nil)
             }
 
+        case "open_url":
+            if let urlStr = dict["url"] as? String, let url = URL(string: urlStr) {
+                NSWorkspace.shared.open(url)
+            }
+
         case "open_website":
             handleOpenWebsite()
 

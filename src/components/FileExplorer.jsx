@@ -30,6 +30,7 @@ import LanguageIcon from './LanguageIcon';
 import { createDefaultNotebookJson, setupFileDragDataTransfer } from '../services/languageDetector';
 import { processFileList, processNamedFiles } from '../services/importService';
 import { recordSnapshot } from '../services/historyService';
+import { createJavaNotebookFromFiles, nextJavaNotebookName } from '../services/notebookExportService';
 import FileOptionsMenu from './FileOptionsMenu';
 import './FileExplorer.css';
 
@@ -169,6 +170,22 @@ export default function FileExplorer() {
 
   // External File Drag & Drop
   const [isDroppingExternal, setIsDroppingExternal] = useState(false);
+  const [javaNotebookPickerOpen, setJavaNotebookPickerOpen] = useState(false);
+  const [selectedJavaFileIds, setSelectedJavaFileIds] = useState([]);
+  const javaFiles = useMemo(() => files.filter((file) =>
+    /\.java$/i.test(file.name || '') &&
+    !isItemProtected(file.name) &&
+    !(file.name.includes('/') && isItemProtected(file.name.slice(0, file.name.lastIndexOf('/'))))
+  ), [files]);
+
+  const createJavaNotebookCopy = () => {
+    const selected = javaFiles.filter((file) => selectedJavaFileIds.includes(file.id));
+    if (!selected.length) return;
+    const name = nextJavaNotebookName(files);
+    handleAddFile(name, JSON.stringify(createJavaNotebookFromFiles(selected), null, 2));
+    setJavaNotebookPickerOpen(false);
+    showToast(`Created ${name} with copies of ${selected.length} Java files`);
+  };
 
   const handleExternalDragOver = (e) => {
     if (e.dataTransfer.types && Array.from(e.dataTransfer.types).includes('Files')) {
@@ -816,6 +833,19 @@ export default function FileExplorer() {
         </div>
 
         <div className="hierarchy-header-actions">
+          {javaFiles.length > 0 && (
+            <button
+              className="hierarchy-action-btn"
+              onClick={() => {
+                setSelectedJavaFileIds(javaFiles.map((file) => file.id));
+                setJavaNotebookPickerOpen((open) => !open);
+              }}
+              title="Copy Java files into a notebook"
+              aria-label="Copy Java files into a notebook"
+            >
+              <Copy size={13} />
+            </button>
+          )}
           <button
             className="hierarchy-action-btn"
             onClick={() => startAddFile('')}
@@ -868,6 +898,31 @@ export default function FileExplorer() {
           </button>
         </div>
       </div>
+
+      {javaNotebookPickerOpen && (
+        <div className="java-notebook-picker">
+          <strong>Copy Java files to notebook</strong>
+          <span>The original files stay in the workspace.</span>
+          <div className="java-notebook-picker-list">
+            {javaFiles.map((file) => (
+              <label key={file.id}>
+                <input
+                  type="checkbox"
+                  checked={selectedJavaFileIds.includes(file.id)}
+                  onChange={() => setSelectedJavaFileIds((ids) =>
+                    ids.includes(file.id) ? ids.filter((id) => id !== file.id) : [...ids, file.id]
+                  )}
+                />
+                <span title={file.name}>{file.name}</span>
+              </label>
+            ))}
+          </div>
+          <div className="java-notebook-picker-actions">
+            <button onClick={() => setJavaNotebookPickerOpen(false)}>Cancel</button>
+            <button onClick={createJavaNotebookCopy} disabled={!selectedJavaFileIds.length}>Create notebook</button>
+          </div>
+        </div>
+      )}
 
       {/* Hierarchy Search Bar */}
       <div className="hierarchy-search">

@@ -50,6 +50,8 @@ import {
   Cpu,
   Layers,
   ArrowRight,
+  ExternalLink,
+  Link2,
 } from 'lucide-react';
 import { JupyterIcon, JavaNotebookIcon } from './LanguageIcon';
 import InteractiveDataTable from './InteractiveDataTable';
@@ -65,7 +67,9 @@ import {
 import {
   exportNotebookAsSplitZip,
   extractNotebookToWorkspace,
+  nextJavaNotebookName,
 } from '../services/notebookExportService';
+import { isNativeDesktopApp } from '../services/judge0Service';
 import {
   checkIfCodeReadsInput,
   detectInputPattern,
@@ -420,6 +424,10 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
 
   // Google Colab Parity Features State
   const [activeColabTab, setActiveColabTab] = useState(null); // 'toc' | 'variables' | 'snippets' | 'files' | null
+  const [colabMenuOpen, setColabMenuOpen] = useState(false);
+  const [colabImportUrl, setColabImportUrl] = useState('');
+  const [colabImporting, setColabImporting] = useState(false);
+  const colabMenuRef = useRef(null);
   const [runtimeVariables, setRuntimeVariables] = useState([]);
   const [isRestartingRuntime, setIsRestartingRuntime] = useState(false);
   const [runtimeMenuOpen, setRuntimeMenuOpen] = useState(false);
@@ -1376,12 +1384,15 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
       if (exportDropdownRef.current && !exportDropdownRef.current.contains(event.target)) {
         setExportDropdownOpen(false);
       }
+      if (colabMenuRef.current && !colabMenuRef.current.contains(event.target)) {
+        setColabMenuOpen(false);
+      }
     }
-    if (exportDropdownOpen) {
+    if (exportDropdownOpen || colabMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }
-  }, [exportDropdownOpen]);
+  }, [exportDropdownOpen, colabMenuOpen]);
 
   // Export raw .ipynb Jupyter file
   const exportRawIpynb = () => {
@@ -1402,7 +1413,10 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
   const handleExportSplitZip = async () => {
     try {
       showToast?.('Packaging notebook into language folder ZIP... 📦');
-      const baseName = file?.name || `${notebookLanguage}_notebook`;
+      const fileName = file?.name || `${notebookLanguage}_notebook`;
+      const baseName = notebookLanguage === 'java' && !/^java_\d+\.ipynb$/i.test(fileName.split('/').pop())
+        ? nextJavaNotebookName(appState?.files)
+        : fileName;
       const res = await exportNotebookAsSplitZip(notebook, baseName, notebookLanguage);
       showToast?.(`Downloaded ${res.zipFileName} (${res.fileCount} files) 🚀`);
     } catch (err) {
@@ -1411,10 +1425,22 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
     }
   };
 
-  // Extract split files directly into current browser workspace
+  // In the Mac app, split Java cells into flat workspace files and save them to disk.
   const handleExtractToWorkspace = () => {
     try {
-      const res = extractNotebookToWorkspace(notebook, notebookLanguage, handleAddFile, showToast);
+      const isDesktopJava = isNativeDesktopApp() && notebookLanguage === 'java';
+      const res = extractNotebookToWorkspace(notebook, notebookLanguage, handleAddFile, showToast, {
+        baseFileName: file?.name,
+        flat: isDesktopJava,
+        existingFiles: appState?.files,
+      });
+      if (isDesktopJava && res.addedFiles.length) {
+        window.webkit?.messageHandlers?.nativeHost?.postMessage({
+          type: 'save_workspace',
+          folderPath: appState?.folderPath || '',
+          files: res.addedFiles,
+        });
+      }
       setExportDropdownOpen(false);
     } catch (err) {
       console.error('Failed to extract to workspace:', err);
@@ -1424,6 +1450,10 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
 
   // Default export action respecting settings (config.notebookExportMode)
   const exportNotebook = () => {
+    if (isNativeDesktopApp() && notebookLanguage === 'java') {
+      handleExtractToWorkspace();
+      return;
+    }
     const mode = config?.notebookExportMode || 'split';
     if (mode === 'ipynb') {
       exportRawIpynb();
@@ -1597,6 +1627,42 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
               <RotateCcw size={13} />
               <span>Clear</span>
             </button>
+
+            <div className="colab-toolbar-divider" />
+
+            {/* Notebook Drawer Toggles (Unified into Single Top Bar) */}
+            <button
+              type="button"
+              className={`colab-pill-btn colab-icon-btn ${activeColabTab === 'toc' ? 'active' : ''}`}
+              onClick={() => setActiveColabTab((prev) => (prev === 'toc' ? null : 'toc'))}
+              title="Outline / Table of Contents"
+            >
+              <List size={13} />
+            </button>
+            <button
+              type="button"
+              className={`colab-pill-btn colab-icon-btn ${activeColabTab === 'variables' ? 'active' : ''}`}
+              onClick={() => setActiveColabTab((prev) => (prev === 'variables' ? null : 'variables'))}
+              title="Variable Inspector"
+            >
+              <Variable size={13} />
+            </button>
+            <button
+              type="button"
+              className={`colab-pill-btn colab-icon-btn ${activeColabTab === 'snippets' ? 'active' : ''}`}
+              onClick={() => setActiveColabTab((prev) => (prev === 'snippets' ? null : 'snippets'))}
+              title="Code Snippets"
+            >
+              <Code2 size={13} />
+            </button>
+            <button
+              type="button"
+              className={`colab-pill-btn colab-icon-btn ${activeColabTab === 'files' ? 'active' : ''}`}
+              onClick={() => setActiveColabTab((prev) => (prev === 'files' ? null : 'files'))}
+              title="Workspace Files"
+            >
+              <Folder size={13} />
+            </button>
           </div>
 
           <div className="jupyter-toolbar-actions colab-toolbar-right">
@@ -1665,10 +1731,10 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
               <button
                 className="colab-pill-btn colab-export-btn"
                 onClick={exportNotebook}
-                title="Export Notebook"
+                title={isNativeDesktopApp() && notebookLanguage === 'java' ? 'Save split Java files to workspace' : 'Export Notebook'}
               >
                 <Download size={13} />
-                <span>Export</span>
+                <span>{isNativeDesktopApp() && notebookLanguage === 'java' ? 'Split to .java files' : 'Export'}</span>
               </button>
               <button
                 className={`colab-pill-btn colab-export-arrow ${exportDropdownOpen ? 'active' : ''}`}
@@ -1707,9 +1773,104 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
                     <div className="option-icon">📦</div>
                     <div className="option-text">
                       <div className="option-title">Split Files (.zip)</div>
-                      <div className="option-desc">Split cells into standalone Python files</div>
+                      <div className="option-desc">Download separate {kernelConfig.name} files in a folder</div>
                     </div>
                   </button>
+                </div>
+              )}
+            </div>
+
+            {/* Google Colab Integration */}
+            <div className="colab-menu-wrap" ref={colabMenuRef}>
+              <button
+                type="button"
+                className={`colab-pill-btn colab-brand-btn ${colabMenuOpen ? 'active' : ''}`}
+                onClick={() => setColabMenuOpen((prev) => !prev)}
+                title="Google Colab — Open in Colab or Import Colab Notebook"
+              >
+                <span className="colab-logo-dot" aria-hidden="true">CO</span>
+                <span>Colab</span>
+                <ChevronDown size={11} />
+              </button>
+
+              {colabMenuOpen && (
+                <div className="colab-menu-dropdown">
+                  <div className="jupyter-export-dropdown-header">
+                    <span>Google Colab Integration</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="jupyter-export-option recommended"
+                    onClick={() => {
+                      exportRawIpynb();
+                      const colabUrl = 'https://colab.research.google.com/#create=true';
+                      if (window.webkit?.messageHandlers?.nativeHost) {
+                        window.webkit.messageHandlers.nativeHost.postMessage({ type: 'open_url', url: colabUrl });
+                      } else {
+                        window.open(colabUrl, '_blank', 'noopener,noreferrer');
+                      }
+                      showToast('Exported .ipynb & opened Google Colab — upload to run on Cloud GPU/TPU');
+                      setColabMenuOpen(false);
+                    }}
+                  >
+                    <div className="option-icon"><ExternalLink size={15} /></div>
+                    <div className="option-text">
+                      <div className="option-title">Open in Google Colab</div>
+                      <div className="option-desc">Downloads .ipynb & launches colab.research.google.com</div>
+                    </div>
+                  </button>
+
+                  <div className="colab-url-import-box">
+                    <label className="colab-url-label">
+                      <Link2 size={12} />
+                      <span>Import from Colab / GitHub .ipynb URL</span>
+                    </label>
+                    <div className="colab-url-row">
+                      <input
+                        type="url"
+                        className="colab-url-input"
+                        placeholder="https://colab.research.google.com/github/..."
+                        value={colabImportUrl}
+                        onChange={(e) => setColabImportUrl(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="colab-url-go-btn"
+                        disabled={colabImporting || !colabImportUrl.trim()}
+                        onClick={async () => {
+                          let rawUrl = colabImportUrl.trim();
+                          if (!rawUrl) return;
+                          // Convert colab.research.google.com/github/u/r/blob/b/p -> raw.githubusercontent.com/u/r/b/p
+                          const colabGh = rawUrl.match(/^https?:\/\/colab\.research\.google\.com\/github\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+                          if (colabGh) {
+                            rawUrl = `https://raw.githubusercontent.com/${colabGh[1]}/${colabGh[2]}/${colabGh[3]}`;
+                          } else {
+                            const ghBlob = rawUrl.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+                            if (ghBlob) {
+                              rawUrl = `https://raw.githubusercontent.com/${ghBlob[1]}/${ghBlob[2]}/${ghBlob[3]}`;
+                            }
+                          }
+                          setColabImporting(true);
+                          try {
+                            const resp = await fetch(rawUrl);
+                            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                            const nbJson = await resp.json();
+                            if (!nbJson || !Array.isArray(nbJson.cells)) throw new Error('Invalid .ipynb notebook');
+                            updateNotebook(nbJson);
+                            setColabImportUrl('');
+                            setColabMenuOpen(false);
+                            showToast(`Imported ${nbJson.cells.length} cells from Colab/GitHub!`);
+                          } catch (err) {
+                            showToast(`Colab import failed: ${err.message}`);
+                          } finally {
+                            setColabImporting(false);
+                          }
+                        }}
+                      >
+                        {colabImporting ? <Loader2 size={12} className="spin" /> : 'Load'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1748,52 +1909,9 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
           />
         </div>
       ) : (
-        /* Visual Interactive Notebook Canvas with Google Colab Navigation Rail & Side Drawer */
+        /* Visual Interactive Notebook Canvas (Single Unified Bar Layout) */
         <div className="jupyter-colab-layout">
-          {/* Google Colab Left Navigation Rail */}
-          <div className="colab-nav-rail">
-            <button
-              type="button"
-              className={`colab-rail-btn ${activeColabTab === 'toc' ? 'active' : ''}`}
-              onClick={() => setActiveColabTab((prev) => (prev === 'toc' ? null : 'toc'))}
-              title="Table of contents outline"
-            >
-              <List size={18} />
-              <span className="colab-rail-tooltip">Outline / TOC</span>
-            </button>
-
-            <button
-              type="button"
-              className={`colab-rail-btn ${activeColabTab === 'variables' ? 'active' : ''}`}
-              onClick={() => setActiveColabTab((prev) => (prev === 'variables' ? null : 'variables'))}
-              title="Variable inspector"
-            >
-              <Variable size={18} />
-              <span className="colab-rail-tooltip">Variables</span>
-            </button>
-
-            <button
-              type="button"
-              className={`colab-rail-btn ${activeColabTab === 'snippets' ? 'active' : ''}`}
-              onClick={() => setActiveColabTab((prev) => (prev === 'snippets' ? null : 'snippets'))}
-              title="Data Science code snippets"
-            >
-              <Code2 size={18} />
-              <span className="colab-rail-tooltip">Snippets</span>
-            </button>
-
-            <button
-              type="button"
-              className={`colab-rail-btn ${activeColabTab === 'files' ? 'active' : ''}`}
-              onClick={() => setActiveColabTab((prev) => (prev === 'files' ? null : 'files'))}
-              title="Workspace files and datasets"
-            >
-              <Folder size={18} />
-              <span className="colab-rail-tooltip">Files</span>
-            </button>
-          </div>
-
-          {/* Expandable Google Colab Side Drawer */}
+          {/* Expandable Side Drawer (toggled from the single top notebook bar) */}
           {activeColabTab && (
             <div className="colab-side-drawer">
               <div className="colab-drawer-header">
