@@ -494,6 +494,12 @@ function AppContent() {
         case 'close-all-tabs':
           handleCloseAllTabs();
           break;
+        case 'close-folder-mac':
+          if (window.webkit?.messageHandlers?.nativeHost) {
+            dispatch({ type: 'CLOSE_MAC_FOLDER' });
+            showToast('Folder closed — open or create a new folder/file 📁');
+          }
+          break;
         case 'reopen-tab':
           handleReopenClosedTab();
           break;

@@ -1094,6 +1094,23 @@ function reducer(state, action) {
       };
     }
 
+    case 'CLOSE_MAC_FOLDER': {
+      setActiveLocalFolderPath(null);
+      saveStateToStorage([], null, '', [], []);
+      return {
+        ...state,
+        folderPath: null,
+        currentWorkspaceName: 'No Folder Opened',
+        files: [],
+        folders: [],
+        openFileIds: [],
+        activeFileId: null,
+        recentlyClosedFileIds: [],
+        code: '',
+        errorLine: null,
+      };
+    }
+
     case 'REOPEN_CLOSED_TAB': {
       const recentlyClosed = state.recentlyClosedFileIds || [];
       const currentOpen = state.openFileIds || [];
