@@ -9,6 +9,7 @@ import {
   getMonacoEditorOptions,
 } from '../services/monacoThemeService';
 import { registerSnippets } from '../services/snippets';
+import { trackEditorForHistory } from '../services/editorHistoryService';
 import {
   Play,
   Plus,
@@ -1286,6 +1287,7 @@ export default function JupyterNotebookEditor({ file, onContentChange }) {
     (idx, editor, monaco) => {
       cellEditorsRef.current[idx] = editor;
       window.monaco = monaco;
+      trackEditorForHistory(editor);
 
       if (!snippetsRegisteredRef.current) {
         registerSnippets(monaco);

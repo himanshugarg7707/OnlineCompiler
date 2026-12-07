@@ -1,13 +1,14 @@
 import Cocoa
 import WebKit
 import UserNotifications
+import UniformTypeIdentifiers
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FullCode — Professional Native macOS IDE & Menu Bar Host
 // Real Local Compilers, Native Terminal Bridge, Folder Chooser & Website Hub
 // ─────────────────────────────────────────────────────────────────────────────
 
-class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSMenuItemValidation {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, NSMenuItemValidation {
     var window: NSWindow!
     var webView: WKWebView!
     var statusItem: NSStatusItem!
@@ -196,6 +197,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground") // Prevents white flash while loading
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.pageZoom = currentZoom
@@ -395,6 +397,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.pageZoom = currentZoom
         hideLoadingOverlay()
+    }
+
+    func webView(_ webView: WKWebView,
+                 runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo,
+                 completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.prompt = "Choose File"
+        panel.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -682,9 +698,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
         fileMenu.addItem(NSMenuItem.separator())
 
-        let openFile = NSMenuItem(title: "Open File...", action: #selector(handleOpenLocalFile), keyEquivalent: "o")
+        let openFile = NSMenuItem(title: "Import Code Files...", action: #selector(handleOpenLocalFile), keyEquivalent: "o")
         openFile.target = self
         fileMenu.addItem(openFile)
+
+        let importPdf = NSMenuItem(title: "Import PDF...", action: #selector(handleImportPdf), keyEquivalent: "")
+        importPdf.target = self
+        fileMenu.addItem(importPdf)
 
         let openFolder = NSMenuItem(title: "Open Project Folder...", action: #selector(handleOpenLocalFolder), keyEquivalent: "O")
         openFolder.keyEquivalentModifierMask = NSEvent.ModifierFlags([.command, .shift])
@@ -724,9 +744,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let editMenu = NSMenu(title: "Edit")
         editMenuItem.submenu = editMenu
 
-        editMenu.addItem(NSMenuItem(title: "Undo", action: #selector(UndoManager.undo), keyEquivalent: "z"))
-        let redoItem = NSMenuItem(title: "Redo", action: #selector(UndoManager.redo), keyEquivalent: "Z")
+        let undoItem = NSMenuItem(title: "Undo", action: #selector(handleUndo), keyEquivalent: "z")
+        undoItem.target = self
+        editMenu.addItem(undoItem)
+        let redoItem = NSMenuItem(title: "Redo", action: #selector(handleRedo), keyEquivalent: "Z")
         redoItem.keyEquivalentModifierMask = NSEvent.ModifierFlags([.command, .shift])
+        redoItem.target = self
         editMenu.addItem(redoItem)
         editMenu.addItem(NSMenuItem.separator())
 
@@ -1111,6 +1134,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         }
     }
 
+    @objc func handleUndo() {
+        dispatchNativeAction("undo")
+    }
+
+    @objc func handleRedo() {
+        dispatchNativeAction("redo")
+    }
+
     @objc func handleOpenLocalFile() {
         showWindow()
         let panel = NSOpenPanel()
@@ -1122,6 +1153,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         panel.beginSheetModal(for: window) { [weak self] response in
             guard let self = self, response == .OK else { return }
             for url in panel.urls {
+                if url.pathExtension.lowercased() == "pdf" {
+                    self.importPdfFromDisk(url)
+                    continue
+                }
                 guard let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
                 let name = url.lastPathComponent
                 let payload: [String: Any] = [
@@ -1136,6 +1171,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
                     self.webView.evaluateJavaScript(js, completionHandler: nil)
                 }
             }
+        }
+    }
+
+    @objc func handleImportPdf() {
+        showWindow()
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.pdf]
+        panel.prompt = "Import PDF"
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self = self, response == .OK, let url = panel.url else { return }
+            self.importPdfFromDisk(url)
+        }
+    }
+
+    private func importPdfFromDisk(_ url: URL) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let data = try? Data(contentsOf: url) else { return }
+            self?.dispatchNativeAction("load-local-pdf", extra: [
+                "name": url.lastPathComponent,
+                "base64": data.base64EncodedString()
+            ])
         }
     }
 

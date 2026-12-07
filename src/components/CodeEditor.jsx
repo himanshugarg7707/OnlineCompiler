@@ -6,6 +6,7 @@ import { validateCodeSyntax } from '../services/syntaxValidatorService';
 import { getInlineCompletion } from '../services/aiService';
 import { computeDiffHunks, applyHunkToText } from '../services/diffService';
 import { registerCrossFileProviders, updateIntelliSenseWorkspace } from '../services/crossFileIntelliSense';
+import { trackEditorForHistory } from '../services/editorHistoryService';
 import { AlertCircle, Plus, Folder, FolderOpen, RotateCcw, Check, X, GitCompare, ChevronUp, ChevronDown } from 'lucide-react';
 import LanguageIcon from './LanguageIcon';
 import FileTabs from './FileTabs';
@@ -85,6 +86,9 @@ export default function CodeEditor() {
   const { code, detectedLanguage, errorLine, config } = state;
   const hasOpenTabs = Boolean(state.openFileIds && state.openFileIds.length > 0);
   const activeFile = hasOpenTabs ? (state.files?.find((f) => f.id === state.activeFileId) || state.files?.[0]) : null;
+  const editorModelPath = activeFile
+    ? `file:///fullcode/${encodeURIComponent(String(state.currentWorkspaceId || 'default'))}/${encodeURIComponent(String(activeFile.id))}`
+    : undefined;
   const isNotebook = Boolean(
     activeFile?.name?.endsWith('.ipynb') ||
     detectedLanguage?.monacoLanguage === 'ipynb' ||
@@ -404,6 +408,18 @@ export default function CodeEditor() {
     editorRef.current = editor;
     monacoRef.current = monaco;
     window.monaco = monaco;
+    trackEditorForHistory(editor);
+
+    const model = editor.getModel();
+    if (model && model.getValue() !== (code || '')) {
+      editor.pushUndoStop();
+      editor.executeEdits('fullcode-external', [{
+        range: model.getFullModelRange(),
+        text: code || '',
+        forceMoveMarkers: true,
+      }]);
+      editor.pushUndoStop();
+    }
 
     // Register autocomplete snippets once
     if (!snippetsRegistered) {
@@ -634,7 +650,7 @@ export default function CodeEditor() {
 
     // Focus editor
     editor.focus();
-  }, [dispatch, config?.theme, config?.customPalette, registerCustomThemes, handleSaveActiveFile]);
+  }, [dispatch, config?.theme, config?.customPalette, registerCustomThemes, handleSaveActiveFile, code]);
 
   // Sync theme when config.theme or customPalette changes
   useEffect(() => {
@@ -675,7 +691,8 @@ export default function CodeEditor() {
     }
   }, [detectedLanguage?.monacoLanguage, activeFile?.language?.monacoLanguage]);
 
-  // Synchronize editor content when changed from EXTERNAL sources (switching tabs, formatting, template load)
+  // Each file keeps its own Monaco model and undo stack, including across tab switches.
+  // Apply external replacements as edits so formatting, templates and AI changes remain undoable.
   useEffect(() => {
     if (!editorRef.current) return;
     const model = editorRef.current.getModel();
@@ -685,12 +702,8 @@ export default function CodeEditor() {
     lastActiveFileIdRef.current = state.activeFileId;
 
     if (fileChanged) {
-      editorRef.current.setValue(code || '');
       isInternalChangeRef.current = false;
-      return;
-    }
-
-    if (isInternalChangeRef.current) {
+    } else if (isInternalChangeRef.current) {
       // Change originated from user typing inside editor — do not overwrite model or reset cursor!
       isInternalChangeRef.current = false;
       return;
@@ -700,7 +713,13 @@ export default function CodeEditor() {
     const currentModelValue = model.getValue();
     if (code !== currentModelValue) {
       const position = editorRef.current.getPosition();
-      editorRef.current.setValue(code || '');
+      editorRef.current.pushUndoStop();
+      editorRef.current.executeEdits('fullcode-external', [{
+        range: model.getFullModelRange(),
+        text: code || '',
+        forceMoveMarkers: true,
+      }]);
+      editorRef.current.pushUndoStop();
       if (position && position.lineNumber <= model.getLineCount()) {
         editorRef.current.setPosition(position);
       }
@@ -1091,12 +1110,17 @@ export default function CodeEditor() {
   const applyCodeUpdateFromDiff = useCallback(
     (nextCode) => {
       if (!editorRef.current) return;
-      isInternalChangeRef.current = true;
-      editorRef.current.setValue(nextCode);
-      dispatch({ type: 'SET_CODE', payload: nextCode });
-      handleCodeChange?.(nextCode);
+      const model = editorRef.current.getModel();
+      if (!model || model.getValue() === nextCode) return;
+      editorRef.current.pushUndoStop();
+      editorRef.current.executeEdits('fullcode-diff', [{
+        range: model.getFullModelRange(),
+        text: nextCode,
+        forceMoveMarkers: true,
+      }]);
+      editorRef.current.pushUndoStop();
     },
-    [dispatch, handleCodeChange]
+    []
   );
 
   const handleAcceptHunk = (idx) => {
@@ -1133,6 +1157,9 @@ export default function CodeEditor() {
     isInternalChangeRef.current = true;
     dispatch({ type: 'SET_CODE', payload: newCode });
     handleCodeChange?.(newCode);
+
+    // Notify Coding Pet of typing activity
+    window.dispatchEvent(new CustomEvent('fullcode-typing-activity'));
 
     // Record dynamic user variable identifiers for instant autocomplete
     recordVariablesFromCode(newCode, detectedLanguage?.name || 'Code');
@@ -1184,6 +1211,19 @@ export default function CodeEditor() {
       }
     };
 
+    const handleInsertSnippet = (e) => {
+      const snippetCode = e.detail?.code;
+      if (!snippetCode || !editorRef.current) return;
+      const editor = editorRef.current;
+      const selection = editor.getSelection();
+      if (selection) {
+        editor.executeEdits('coding-pet-snippet', [
+          { range: selection, text: snippetCode, forceMoveMarkers: true },
+        ]);
+        editor.focus();
+      }
+    };
+
     window.addEventListener('editor-jump-to-line', handleJump);
     window.addEventListener('editor-find', handleFind);
     window.addEventListener('editor-replace', handleReplace);
@@ -1191,6 +1231,7 @@ export default function CodeEditor() {
     window.addEventListener('editor-expand-selection', handleExpandSelection);
     window.addEventListener('editor-copy-line-down', handleCopyLineDown);
     window.addEventListener('editor-goto-line', handleGoToLine);
+    window.addEventListener('fullcode-insert-snippet', handleInsertSnippet);
 
     return () => {
       window.removeEventListener('editor-jump-to-line', handleJump);
@@ -1200,6 +1241,7 @@ export default function CodeEditor() {
       window.removeEventListener('editor-expand-selection', handleExpandSelection);
       window.removeEventListener('editor-copy-line-down', handleCopyLineDown);
       window.removeEventListener('editor-goto-line', handleGoToLine);
+      window.removeEventListener('fullcode-insert-snippet', handleInsertSnippet);
     };
   }, []);
 
@@ -1326,6 +1368,8 @@ export default function CodeEditor() {
               height="100%"
               language={detectedLanguage?.monacoLanguage || activeFile?.language?.monacoLanguage || 'plaintext'}
               defaultValue={code}
+              path={editorModelPath}
+              keepCurrentModel
               theme={activeMonacoTheme}
               options={editorOptions}
               onChange={handleEditorChange}

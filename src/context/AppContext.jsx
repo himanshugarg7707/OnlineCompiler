@@ -448,6 +448,9 @@ const initialState = {
   executionStatus: 'idle', // idle | compiling | running | success | error
   executionTime: null,
   executionMemory: null,
+  lastRunSource: null,
+  lastRunFileId: null,
+  executionMemoryMeasured: false,
   errorLine: null,
   stdin: initialStdin,
   inputDescription: '',
@@ -1339,6 +1342,9 @@ function reducer(state, action) {
         htmlOutput: action.payload.html || '',
         executionTime: action.payload.time,
         executionMemory: action.payload.memory,
+        executionMemoryMeasured: action.payload.memoryMeasured === true,
+        lastRunSource: action.payload.runSource ?? null,
+        lastRunFileId: action.payload.runFileId ?? null,
         errorLine: action.payload.errorLine,
         sqlData: action.payload.sqlData || null,
         executionStatus: action.payload.success ? 'success' : 'error',
@@ -2668,7 +2674,7 @@ export function AppProvider({ children }) {
 
       if (runId !== executionRunIdRef.current) return;
 
-      dispatch({ type: 'SET_EXECUTION_RESULT', payload: result });
+      dispatch({ type: 'SET_EXECUTION_RESULT', payload: { ...result, runSource: codeToRun, runFileId: activeFile?.id } });
 
       if (result.error) {
         recordMistake({

@@ -427,6 +427,7 @@ export default function SplitPdfViewer() {
       return;
     }
     handleUploadSplitPdf(file, file.name);
+    e.target.value = '';
   };
 
   const handleDrop = (e) => {
@@ -464,12 +465,13 @@ export default function SplitPdfViewer() {
 
   return (
     <div className="split-pdf-container">
-      {/* Hidden file input */}
+      {/* Keep the input in WebKit's layout so its native file chooser can open. */}
       <input
         ref={fileInputRef}
         type="file"
         accept="application/pdf,.pdf"
-        style={{ display: 'none' }}
+        aria-label="Select PDF file"
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden', pointerEvents: 'none' }}
         onChange={onFileInputChange}
       />
 

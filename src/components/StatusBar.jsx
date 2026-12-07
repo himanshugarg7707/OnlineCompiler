@@ -12,6 +12,7 @@ export default function StatusBar() {
     cursorPosition,
     executionTime,
     executionMemory,
+    executionMemoryMeasured,
     code,
     files,
     activeFileId,
@@ -137,7 +138,7 @@ export default function StatusBar() {
         {executionTime && (
           <span className="status-item time">⏱ {executionTime}s</span>
         )}
-        {executionMemory && (
+        {executionMemoryMeasured && executionMemory > 0 && (
           <span className="status-item memory">
             💾 {(executionMemory / 1024).toFixed(1)} MB
           </span>

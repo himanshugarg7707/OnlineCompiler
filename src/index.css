@@ -1049,3 +1049,73 @@ body.liquid-glass-ui {
   border-radius: var(--liquid-radius, 18px) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 40px rgba(0, 0, 0, 0.42) !important;
 }
+
+/* Keep the animated mesh visible behind both code and PDF split panes. */
+.liquid-glass-ui .split-pane-container {
+  background: var(--liquid-mesh-bg) !important;
+  gap: 0;
+  padding: 0;
+}
+
+.liquid-glass-ui .split-left-pane,
+.liquid-glass-ui .split-right-pane {
+  background: rgba(13, 20, 37, 0.48) !important;
+  background: linear-gradient(140deg,
+    color-mix(in srgb, var(--liquid-primary) 13%, transparent),
+    rgba(13, 20, 37, 0.4) 44%,
+    color-mix(in srgb, var(--liquid-secondary) 11%, transparent)) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-radius: var(--liquid-radius, 18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.3);
+}
+
+.liquid-glass-ui .split-pane .code-editor-container,
+.liquid-glass-ui .split-pane .output-panel {
+  background: rgba(12, 19, 35, 0.2) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.liquid-glass-ui .split-pdf-container,
+.liquid-glass-ui .split-pdf-body {
+  background: transparent !important;
+  border-left: 0 !important;
+}
+
+.liquid-glass-ui .split-pdf-viewer-wrap {
+  padding: 8px;
+}
+
+.liquid-glass-ui .split-pdf-object,
+.liquid-glass-ui .split-pdf-iframe {
+  border-radius: calc(var(--liquid-radius, 18px) - 5px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 12px 32px rgba(0, 0, 0, 0.32);
+}
+
+.liquid-glass-ui .dropzone-card {
+  background: rgba(20, 28, 48, 0.5) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px));
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px));
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.liquid-glass-ui .split-pane-header,
+.liquid-glass-ui .split-pdf-header,
+.liquid-glass-ui .split-collapsed-terminal-bar {
+  background: rgba(24, 33, 55, 0.38) !important;
+  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(170%);
+  border-color: rgba(255, 255, 255, 0.13) !important;
+}
+
+.liquid-glass-ui .split-pane-v-resizer,
+.liquid-glass-ui .split-h-resizer {
+  background: transparent !important;
+}
+
+.liquid-glass-ui .split-h-resizer:hover,
+.liquid-glass-ui .split-pane-v-resizer:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+}

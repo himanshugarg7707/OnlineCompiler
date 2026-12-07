@@ -786,6 +786,7 @@ export default function OutputPanel({
   overrideFile = null,
   overrideState = null,
   terminalTitle = '',
+  onToggleHide = null,
 } = {}) {
   const {
     state,
@@ -798,7 +799,7 @@ export default function OutputPanel({
     handleSelectFile,
   } = useApp();
 
-  const handleHide = handleToggleTerminal;
+  const handleHide = onToggleHide || handleToggleTerminal;
 
   const activeTab = state.activeTerminalTab === 'web' ? 'output' : (state.activeTerminalTab || 'output');
   const setActiveTab = (tabId) => dispatch({ type: 'SET_TERMINAL_TAB', payload: tabId });
@@ -837,6 +838,7 @@ export default function OutputPanel({
   const executionStatus = effectiveState.executionStatus ?? state.executionStatus;
   const executionTime = effectiveState.executionTime ?? state.executionTime;
   const executionMemory = effectiveState.executionMemory ?? state.executionMemory;
+  const executionMemoryMeasured = isSplitTerminal ? false : state.executionMemoryMeasured;
   const stdin = effectiveState.stdin ?? state.stdin;
 
   const activeFile = isSplitTerminal && overrideFile ? overrideFile : (files.find((f) => f.id === activeFileId) || files[0]);
@@ -936,7 +938,7 @@ export default function OutputPanel({
                 <span className="status-dot green" />
                 <span className="status-text">Done</span>
                 {executionTime && <span className="status-time">{executionTime}s</span>}
-                {executionMemory && (
+                {executionMemoryMeasured && executionMemory > 0 && (
                   <span className="status-memory">
                     {(executionMemory / 1024).toFixed(1)}MB
                   </span>

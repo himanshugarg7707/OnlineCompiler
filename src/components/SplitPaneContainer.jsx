@@ -5,6 +5,7 @@ import CodeEditor from './CodeEditor';
 import OutputPanel from './OutputPanel';
 import SplitPdfViewer from './SplitPdfViewer';
 import LanguageIcon from './LanguageIcon';
+import { trackEditorForHistory } from '../services/editorHistoryService';
 import {
   X,
   FileText,
@@ -54,8 +55,8 @@ export default function SplitPaneContainer() {
   const [leftVPercent, setLeftVPercent] = useState(55);
   const [rightVPercent, setRightVPercent] = useState(55);
 
-  const [leftTerminalHidden, setLeftTerminalHidden] = useState(false);
   const [rightTerminalHidden, setRightTerminalHidden] = useState(false);
+  const leftTerminalHidden = state.terminalHidden;
 
   const splitRatio = state.splitRatio ?? 50;
   const [localSplitRatio, setLocalSplitRatio] = useState(splitRatio);
@@ -302,10 +303,8 @@ export default function SplitPaneContainer() {
   const isSplitRunning = state.splitExecution?.executionStatus === 'compiling' || state.splitExecution?.executionStatus === 'running';
   const isLeftRunning = state.executionStatus === 'compiling' || state.executionStatus === 'running';
 
-  const leftEditorHeight = leftTerminalHidden ? 100 : leftVPercent;
   const leftTermHeight = leftTerminalHidden ? 0 : 100 - leftVPercent;
 
-  const rightEditorHeight = rightTerminalHidden ? 100 : rightVPercent;
   const rightTermHeight = rightTerminalHidden ? 0 : 100 - rightVPercent;
 
   return (
@@ -366,7 +365,7 @@ export default function SplitPaneContainer() {
           <div
             className="split-pane-top"
             style={{
-              height: `${leftEditorHeight}%`,
+              height: leftTerminalHidden ? 'calc(100% - 28px)' : `${leftVPercent}%`,
             }}
           >
             <CodeEditor />
@@ -389,7 +388,7 @@ export default function SplitPaneContainer() {
               <button
                 type="button"
                 className="btn-split-restore-term"
-                onClick={() => setLeftTerminalHidden(false)}
+                onClick={() => dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false })}
                 title="Restore Terminal 1"
               >
                 <ChevronUp size={12} />
@@ -407,7 +406,7 @@ export default function SplitPaneContainer() {
                 isSplitTerminal={false}
                 overrideFile={leftFile}
                 terminalTitle="Terminal 1:"
-                onToggleHide={() => setLeftTerminalHidden(true)}
+                onToggleHide={() => dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: true })}
               />
             </div>
           )}
@@ -550,13 +549,16 @@ export default function SplitPaneContainer() {
             <div
               className="split-pane-top"
               style={{
-                height: `${rightEditorHeight}%`,
+                height: rightTerminalHidden ? 'calc(100% - 28px)' : `${rightVPercent}%`,
               }}
             >
               <Editor
                 height="100%"
                 language={splitLang?.monacoLanguage || 'plaintext'}
                 value={splitFile?.content || ''}
+                path={splitFile ? `file:///fullcode/${encodeURIComponent(String(state.currentWorkspaceId || 'default'))}/${encodeURIComponent(String(splitFile.id))}` : undefined}
+                keepCurrentModel
+                onMount={trackEditorForHistory}
                 theme={activeMonacoTheme}
                 options={{
                   fontSize: Number(state.config?.fontSize) || 16,

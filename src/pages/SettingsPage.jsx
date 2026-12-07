@@ -2676,6 +2676,96 @@ export default function SettingsPage() {
 
                 <div className="form-row">
                   <div className="form-label-col">
+                    <span className="setting-title">🐾 Coding Pet Companion</span>
+                    <span className="setting-desc">Animated pet that moves while you type, rests still when you pause, reacts to clicks, and stores code snippets</span>
+                  </div>
+                  <div className="form-input-col">
+                    <button
+                      type="button"
+                      aria-label="Coding Pet Companion"
+                      aria-pressed={localConfig.codingPet?.enabled !== false}
+                      className={`btn-toggle-switch ${localConfig.codingPet?.enabled !== false ? 'on' : 'off'}`}
+                      onClick={() =>
+                        handleConfigChange('codingPet', {
+                          ...(localConfig.codingPet || { petType: 'cat', name: 'Byte' }),
+                          enabled: localConfig.codingPet?.enabled === false,
+                        })
+                      }
+                    >
+                      <span className="switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
+                {localConfig.codingPet?.enabled !== false && (
+                  <>
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Pet Companion Character</span>
+                        <span className="setting-desc">Choose your coding buddy & animation style</span>
+                      </div>
+                      <div className="form-input-col" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {[
+                          { id: 'cat', label: '🐱 Pixel Cat' },
+                          { id: 'fox', label: '🦊 Cyber Fox' },
+                          { id: 'dog', label: '🐶 Shiba Dog' },
+                          { id: 'duck', label: '🦆 Astro Duck' },
+                          { id: 'bot', label: '🤖 Mini Bot' },
+                        ].map((pet) => (
+                          <button
+                            key={pet.id}
+                            type="button"
+                            className="btn-theme-badge"
+                            style={{
+                              background:
+                                (localConfig.codingPet?.petType || 'cat') === pet.id
+                                  ? 'rgba(77, 142, 255, 0.3)'
+                                  : undefined,
+                              borderColor:
+                                (localConfig.codingPet?.petType || 'cat') === pet.id
+                                  ? '#adc6ff'
+                                  : undefined,
+                            }}
+                            onClick={() =>
+                              handleConfigChange('codingPet', {
+                                ...(localConfig.codingPet || { enabled: true, name: 'Byte' }),
+                                petType: pet.id,
+                              })
+                            }
+                          >
+                            {pet.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-label-col">
+                        <span className="setting-title">Pet Name</span>
+                        <span className="setting-desc">Displayed in your pet's snippet pocket</span>
+                      </div>
+                      <div className="form-input-col">
+                        <input
+                          type="text"
+                          className="settings-input"
+                          maxLength={18}
+                          value={localConfig.codingPet?.name ?? 'Byte'}
+                          onChange={(e) =>
+                            handleConfigChange('codingPet', {
+                              ...(localConfig.codingPet || { enabled: true, petType: 'cat' }),
+                              name: e.target.value,
+                            })
+                          }
+                          placeholder="Byte"
+                          style={{ maxWidth: '180px' }}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="form-row">
+                  <div className="form-label-col">
                     <span className="setting-title">Minimap</span>
                     <span className="setting-desc">Display code overview on the right side</span>
                   </div>

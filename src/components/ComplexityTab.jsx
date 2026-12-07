@@ -25,7 +25,8 @@ const ASYMPTOTIC_SCALE = [
 
 export default function ComplexityTab() {
   const { state, dispatch, handleExplainCode } = useApp();
-  const { code, detectedLanguage, activeFileId, files } = state;
+  const { code, detectedLanguage, activeFileId, files, executionStatus,
+    executionTime, executionMemory, executionMemoryMeasured, lastRunSource, lastRunFileId } = state;
   const activeFile = files.find((f) => f.id === activeFileId) || files[0];
 
   const analysis = useMemo(() => {
@@ -39,10 +40,14 @@ export default function ComplexityTab() {
     if (time.includes('n log n') || time.includes('n*log')) return 3;
     if (time.includes('n') && !time.includes('log')) return 2;
     if (time.includes('log')) return 1;
-    return 0; // O(1) default
+    return time === 'unknown' || time === '—' ? -1 : 0;
   }, [analysis.time]);
 
-  const activeScale = ASYMPTOTIC_SCALE[activeScaleIndex] || ASYMPTOTIC_SCALE[0];
+  const activeScale = ASYMPTOTIC_SCALE[activeScaleIndex] || { name: 'Needs review', color: '#94a3b8', tier: 'Unknown' };
+  const currentRun = lastRunFileId === activeFileId && lastRunSource === code;
+  const measuredSeconds = currentRun && Number.isFinite(Number(executionTime)) ? Number(executionTime) : null;
+  const measuredMemory = currentRun && executionMemoryMeasured && Number(executionMemory) > 0
+    ? Number(executionMemory) : null;
 
   const handleJumpToLine = (lineNumber) => {
     if (!lineNumber) return;
@@ -70,7 +75,7 @@ export default function ComplexityTab() {
               <span className="complexity-file-pill">{activeFile?.name || 'Current File'}</span>
             </div>
             <p className="complexity-header-sub">
-              Static Big-O asymptotic analysis of loops, recursion, data structures & memory allocation
+              Live source estimate of growth with input size. Run the code for measured performance.
             </p>
           </div>
         </div>
@@ -107,21 +112,11 @@ export default function ComplexityTab() {
             <span className="kpi-big-value" style={{ color: activeScale.color }}>
               {analysis.time}
             </span>
-            <span className="kpi-sub-name">{activeScale.name} Runtime</span>
+            <span className="kpi-sub-name">Estimated growth</span>
           </div>
 
           <p className="kpi-card-desc">
-            {analysis.time === 'O(1)'
-              ? 'Executes in constant number of steps regardless of input size.'
-              : analysis.time === 'O(log n)'
-              ? 'Input space is repeatedly divided (e.g. binary search).'
-              : analysis.time === 'O(n)'
-              ? 'Execution time grows linearly proportional to the size of the input.'
-              : analysis.time === 'O(n log n)'
-              ? 'Typical for efficient divide-and-conquer algorithms like Merge or Quick Sort.'
-              : analysis.time === 'O(n²)'
-              ? 'Quadratic growth — common in nested loops over the collection.'
-              : 'Exponential growth — consider dynamic programming or memoization.'}
+            Estimated from recognized code paths. Data dependent branches and called functions may change this bound.
           </p>
         </div>
 
@@ -132,7 +127,7 @@ export default function ComplexityTab() {
               <Database size={12} /> Auxiliary Space
             </span>
             <span className="kpi-tier-tag space-tier">
-              {analysis.space === 'O(1)' ? 'In-Place' : 'Allocated RAM'}
+              {analysis.space === 'O(1)' ? 'Constant' : 'Growing'}
             </span>
           </div>
 
@@ -141,20 +136,25 @@ export default function ComplexityTab() {
               {analysis.space}
             </span>
             <span className="kpi-sub-name">
-              {analysis.space === 'O(1)' ? 'Constant Memory' : 'Linear Memory'}
+              Auxiliary memory estimate
             </span>
           </div>
 
           <p className="kpi-card-desc">
-            {analysis.space === 'O(1)'
-              ? 'Algorithm operates in-place without scaling additional auxiliary data structures.'
-              : 'Auxiliary memory scales with input size (arrays, hash maps, or recursion stack depth).'}
+            Excludes input storage and runtime overhead. Allocation and recursion can increase this estimate.
           </p>
         </div>
       </div>
 
+      <div className="complexity-measured-card">
+        <div className="details-header-title"><Activity size={14} /> Last run of this exact code</div>
+        <span>{executionStatus === 'running' ? 'Running…' : measuredSeconds === null ? 'Run this file to measure it' : `${(measuredSeconds * 1000).toFixed(1)} ms elapsed${executionStatus === 'error' ? ' (failed run)' : ''}`}</span>
+        <span>{measuredMemory === null || executionStatus === 'running' ? 'Peak memory: unavailable for this runner' : `Reported memory: ${(measuredMemory / 1024).toFixed(1)} MB`}</span>
+        <small>One run measures one input. It cannot establish Big O; elapsed time may include compilation and startup.</small>
+      </div>
+
       {/* Asymptotic Spectrum Bar */}
-      <div className="asymptotic-scale-section">
+      {activeScaleIndex >= 0 && <div className="asymptotic-scale-section">
         <div className="scale-title-row">
           <span className="scale-title">Big-O Complexity Spectrum</span>
           <span className="scale-current-indicator">
@@ -181,7 +181,7 @@ export default function ComplexityTab() {
             );
           })}
         </div>
-      </div>
+      </div>}
 
       {/* Breakdown and Optimization Section */}
       <div className="complexity-details-grid">
@@ -234,8 +234,8 @@ export default function ComplexityTab() {
             {analysis.tips.length === 0 ? (
               <div className="breakdown-empty">
                 <Zap size={24} className="icon-cyan" />
-                <p>Algorithm is already optimal!</p>
-                <span>No redundant nested loops or excessive memory overhead detected.</span>
+                <p>No specific suggestion found</p>
+                <span>Review the source estimate and test representative input sizes.</span>
               </div>
             ) : (
               analysis.tips.map((tip, i) => (

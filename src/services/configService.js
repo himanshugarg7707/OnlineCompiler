@@ -58,6 +58,13 @@ const DEFAULT_CONFIG = {
 
   // UI settings
   sidebarOpen: false,
+
+  // Coding Pet companion
+  codingPet: {
+    enabled: true,
+    petType: 'cat',
+    name: 'Byte',
+  },
   explorerOpen: true,
   explorerWidth: 240,
 

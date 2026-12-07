@@ -121,11 +121,13 @@ export default function Header() {
     handleToggleIncognitoMode,
     handleToggleSplitView,
     handleSetSplitPaneType,
+    handleUploadSplitPdf,
     showToast,
   } = useApp();
   const { executionStatus, explorerOpen, activeUser, files, activeFileId, config } = state;
 
   const fileInputRef = useRef(null);
+  const pdfInputRef = useRef(null);
   const folderInputRef = useRef(null);
 
   const handleTriggerImportFile = () => {
@@ -136,26 +138,30 @@ export default function Header() {
     folderInputRef.current?.click();
   };
 
+  const handlePdfInputChange = (event) => {
+    const pdf = event.target.files?.[0];
+    if (pdf) handleUploadSplitPdf(pdf, pdf.name);
+    event.target.value = '';
+  };
+
   const handleFileInputChange = async (e) => {
     const rawFiles = e.target.files;
     if (!rawFiles || rawFiles.length === 0) return;
     try {
-      const processed = await processFileList(rawFiles);
-      if (!processed || processed.length === 0) {
-        showToast('No readable code files found');
-        return;
+      const selected = Array.from(rawFiles);
+      const pdf = selected.find((file) => /\.pdf$/i.test(file.name) || file.type === 'application/pdf');
+      const codeFiles = selected.filter((file) => file !== pdf && !/\.pdf$/i.test(file.name));
+      if (codeFiles.length) {
+        const processed = await processFileList(codeFiles);
+        processed.forEach((f, idx) => dispatch({ type: 'ADD_FILE', payload: {
+          name: f.path || f.name,
+          content: f.content,
+          shouldOpen: idx === 0,
+        } }));
+        if (processed.length) showToast(`Imported ${processed.length} file(s) into workspace 📄`);
       }
-      processed.forEach((f, idx) => {
-        dispatch({
-          type: 'ADD_FILE',
-          payload: {
-            name: f.path || f.name,
-            content: f.content,
-            shouldOpen: idx === 0,
-          },
-        });
-      });
-      showToast(`Imported ${processed.length} file(s) into workspace 📄`);
+      if (pdf) handleUploadSplitPdf(pdf, pdf.name);
+      if (!codeFiles.length && !pdf) showToast('No readable files found');
     } catch (err) {
       console.error(err);
       showToast('Error reading imported files');
@@ -383,8 +389,14 @@ export default function Header() {
                   className="dropdown-entry"
                   onClick={() => closeMenuAndRun(handleTriggerImportFile)}
                 >
-                  <span>Import File...</span>
+                  <span>Import Code File...</span>
                   <kbd>Ctrl+O</kbd>
+                </button>
+                <button
+                  className="dropdown-entry"
+                  onClick={() => closeMenuAndRun(() => pdfInputRef.current?.click())}
+                >
+                  <span>Import PDF...</span>
                 </button>
                 <button
                   className="dropdown-entry"
@@ -938,8 +950,16 @@ export default function Header() {
         type="file"
         ref={fileInputRef}
         multiple
-        style={{ display: 'none' }}
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden', pointerEvents: 'none' }}
         onChange={handleFileInputChange}
+      />
+      <input
+        type="file"
+        ref={pdfInputRef}
+        accept="application/pdf,.pdf"
+        aria-label="Import PDF file"
+        style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden', pointerEvents: 'none' }}
+        onChange={handlePdfInputChange}
       />
       <input
         type="file"

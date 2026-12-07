@@ -17,6 +17,7 @@ import IncomingChangesModal from './components/IncomingChangesModal';
 import CookieConsentBanner from './components/CookieConsentBanner';
 import LiveRoomChatDrawer from './components/LiveRoomChatDrawer';
 import StatusBar from './components/StatusBar';
+import CodingPet from './components/CodingPet';
 import WorkspacesModal from './components/WorkspacesModal';
 import BranchSwitcherModal from './components/BranchSwitcherModal';
 import WelcomeLandingModal from './components/WelcomeLandingModal';
@@ -38,6 +39,7 @@ import { getLanguageFromFilename } from './services/languageDetector';
 import { setActiveLocalFolderPath } from './services/localDiskWorkspaceService';
 import { getWorkspaceGitStatus } from './services/gitService';
 import { getWorkspaceScaleValue } from './services/configService';
+import { runEditorHistoryCommand } from './services/editorHistoryService';
 import {
   ChevronLeft,
   ChevronRight,
@@ -82,6 +84,7 @@ function AppContent() {
     handleCloseFile,
     handleDownloadWorkspace,
     handleToggleSplitView,
+    handleUploadSplitPdf,
     handleUpdateConfig,
     handleGitPush,
     showToast,
@@ -338,6 +341,10 @@ function AppContent() {
       if (!action) return;
 
       switch (action.type) {
+        case 'undo':
+        case 'redo':
+          runEditorHistoryCommand(action.type);
+          break;
         case 'run':
           handleRunCode();
           break;
@@ -439,6 +446,18 @@ function AppContent() {
               },
             });
             showToast(`Opened file ${action.name} 📄`);
+          }
+          break;
+        }
+        case 'load-local-pdf': {
+          if (typeof action.base64 === 'string') {
+            try {
+              const binary = atob(action.base64);
+              const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+              handleUploadSplitPdf(new Blob([bytes], { type: 'application/pdf' }), action.name || 'document.pdf');
+            } catch {
+              showToast('Could not import the selected PDF');
+            }
           }
           break;
         }
@@ -613,7 +632,7 @@ function AppContent() {
 
     window.addEventListener('onlinecompiler-native-action', handleNativeAction);
     return () => window.removeEventListener('onlinecompiler-native-action', handleNativeAction);
-  }, [handleRunCode, handleCreateSequentialFile, handleSaveActiveFile, handleToggleTerminal, handleFormatCode, handleDownloadWorkspace, handleCloseFile, dispatch, state.code, activeFile, state.files, showToast]);
+  }, [handleRunCode, handleCreateSequentialFile, handleSaveActiveFile, handleToggleTerminal, handleFormatCode, handleDownloadWorkspace, handleCloseFile, handleUploadSplitPdf, dispatch, state.code, activeFile, state.files, showToast]);
 
 
   // Handle Vertical Dragging (Editor vs Output)
@@ -1222,6 +1241,7 @@ function AppContent() {
         )}
       </div>
 
+      <CodingPet />
       <StatusBar />
 
       {/* Floating Toast Notification (Compact Right-Bottom Green Tick Circle) */}

@@ -1,389 +1,266 @@
-// ─── Time & Space Complexity Analyzer ─────────────────────────────────────
-// Built-in static analysis engine — no API keys needed.
-// Analyzes loops, recursion, data structures, and sorting calls to determine Big-O.
+// Live source estimate. Big-O describes growth with input size, not elapsed seconds.
+const O1 = { n: 0, log: 0 };
+const ON = { n: 1, log: 0 };
+const OLOG = { n: 0, log: 1 };
+const max = (a, b) => a.n > b.n || (a.n === b.n && a.log > b.log) ? a : b;
+const product = (a, b) => ({ n: a.n + b.n, log: a.log + b.log });
+const display = (o) => {
+  if (o.n === 0) return o.log ? (o.log === 1 ? 'O(log n)' : 'O(log^' + o.log + ' n)') : 'O(1)';
+  const power = o.n === 1 ? 'n' : o.n === 2 ? 'n²' : o.n === 3 ? 'n³' : 'n^' + o.n;
+  return 'O(' + power + (o.log ? ' log n' : '') + ')';
+};
 
-/**
- * Analyze code and return time/space complexity with breakdown
- * @param {string} code - Source code to analyze
- * @param {string|object} language - Language name or language object
- * @returns {{ time: string, space: string, breakdown: Array, tips: Array, confidence: string }}
- */
+function mask(code, python) {
+  let output = '', quote = '', comment = '', escaped = false;
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i], next = code[i + 1];
+    if (c === '\n') { output += '\n'; if (comment === 'line') comment = ''; continue; }
+    if (comment) {
+      output += ' ';
+      if (comment === 'block' && c === '*' && next === '/') { output += ' '; i++; comment = ''; }
+      continue;
+    }
+    if (quote) {
+      output += ' ';
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (code.slice(i, i + quote.length) === quote) { output += ' '.repeat(quote.length - 1); i += quote.length - 1; quote = ''; }
+      continue;
+    }
+    if (!python && c === '/' && next === '/') { comment = 'line'; output += '  '; i++; }
+    else if (!python && c === '/' && next === '*') { comment = 'block'; output += '  '; i++; }
+    else if (python && c === '#') { comment = 'line'; output += ' '; }
+    else if (c === '"' || c === "'" || c === '\x60') {
+      quote = python && code.slice(i, i + 3) === c.repeat(3) ? c.repeat(3) : c;
+      output += ' '.repeat(quote.length); i += quote.length - 1;
+    } else output += c;
+  }
+  return output;
+}
+
+function loopOrder(header, body) {
+  if (/\b(?:\w+\s*(?:\*=|\/=|>>=|<<=)\s*2|\w+\s*=\s*\w+\s*(?:\/|\*)\s*2)\b/.test(body + ' ' + header)) return OLOG;
+  if (/\bwhile\s*\(?\s*(?:true|1)\s*\)?\s*[:{]?\s*$/.test(header)) return null;
+  if (/\brange\s*\(\s*\d+\s*\)/.test(header) || /[<>]=?\s*\d+\b/.test(header)) return O1;
+  return ON;
+}
+
+function loopsIn(lines, python) {
+  const loops = [], stack = [];
+  let braces = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], trimmed = line.trim();
+    if (!trimmed) continue;
+    const indent = line.length - line.trimStart().length;
+    if (python) while (stack.length && indent <= stack.at(-1).indent) stack.pop();
+    else while (stack.length && braces < stack.at(-1).brace) stack.pop();
+    const hit = trimmed.match(/\b(?:for|while)\s*(?:\([^)]*\)|[^:{]+)(?=\s*[:{]|\s*$)/);
+    if (hit) {
+      const parent = stack.length ? stack.at(-1).loop : null;
+      const loop = { line: i + 1, header: hit[0], parent, depth: parent ? parent.depth + 1 : 1 };
+      loops.push(loop);
+      if (python) stack.push({ loop, indent });
+      else if (line.includes('{')) stack.push({ loop, brace: braces + 1 });
+    }
+    if (!python) braces += (line.match(/{/g) || []).length - (line.match(/}/g) || []).length;
+  }
+  for (const loop of loops) {
+    const start = loop.line - 1;
+    if (python) {
+      const indent = lines[start].length - lines[start].trimStart().length;
+      loop.end = lines.length;
+      for (let j = start + 1; j < lines.length; j++) {
+        if (lines[j].trim() && lines[j].length - lines[j].trimStart().length <= indent) { loop.end = j; break; }
+      }
+    } else {
+      let opened = false, balance = 0;
+      loop.end = Math.min(lines.length, start + 2);
+      for (let j = start; j < lines.length; j++) {
+        const opens = (lines[j].match(/{/g) || []).length;
+        if (opens) opened = true;
+        balance += opens - (lines[j].match(/}/g) || []).length;
+        if (opened && balance <= 0) { loop.end = j + 1; break; }
+      }
+    }
+    const body = lines.slice(loop.line, loop.end).join(' ');
+    loop.order = loopOrder(loop.header, body);
+  }
+  return loops;
+}
+
+function recursionIn(lines, python) {
+  const source = lines.join('\n');
+  const pattern = python ? /\bdef\s+(\w+)\s*\(/g :
+    /\b(?:function\s+|(?:public|private|protected|static|final|void|int|long|double|boolean|String)\s+)(\w+)\s*\([^;]*\)\s*[{:]?/g;
+  for (const hit of source.matchAll(pattern)) {
+    const name = hit[1];
+    const start = source.slice(0, hit.index).split('\n').length - 1;
+    const indent = lines[start].length - lines[start].trimStart().length;
+    let end = lines.length, depth = 0;
+    for (let i = start + 1; i < lines.length; i++) {
+      if (python) {
+        if (lines[i].trim() && lines[i].length - lines[i].trimStart().length <= indent) { end = i; break; }
+      } else {
+        depth += (lines[i].match(/{/g) || []).length - (lines[i].match(/}/g) || []).length;
+        if (depth < 0) { end = i; break; }
+      }
+    }
+    const body = lines.slice(start + 1, end).join('\n');
+    const calls = [...body.matchAll(new RegExp('\\b' + name + '\\s*\\(', 'g'))].length;
+    if (calls) return { line: start + 1, calls, memo: /@(?:lru_cache|cache)|\b(?:memo|cache|dp)\s*\[/.test(source) };
+  }
+  return null;
+}
+
+function collectionTypes(source) {
+  const types = new Map();
+  const declarations = /\b(ArrayList|LinkedList|List|HashSet|LinkedHashSet|TreeSet|Set|HashMap|LinkedHashMap|TreeMap|Map)\s*(?:<[^;=]*>)?\s+(\w+)\s*(?:=\s*new\s+(ArrayList|LinkedList|HashSet|LinkedHashSet|TreeSet|HashMap|LinkedHashMap|TreeMap)\b)?/g;
+  for (const match of source.matchAll(declarations)) {
+    types.set(match[2], match[3] || match[1]);
+  }
+  return types;
+}
+
+function enclosingLoopCost(loops, lines, lineNumber, offset, python) {
+  let cost = O1;
+  for (const loop of loops) {
+    if (loop.line > lineNumber || lineNumber > loop.end) continue;
+    if (loop.line === lineNumber && offset <= lines[lineNumber - 1].indexOf(loop.header)) continue;
+    if (python && loop.line < lineNumber &&
+        lines[lineNumber - 1].length - lines[lineNumber - 1].trimStart().length <=
+        lines[loop.line - 1].length - lines[loop.line - 1].trimStart().length) continue;
+    cost = product(cost, loop.order || O1);
+  }
+  return cost;
+}
+
 export function analyzeComplexity(code, language) {
-  if (!code || !code.trim()) {
-    return {
-      time: '—',
-      space: '—',
-      breakdown: [],
-      tips: [],
-      confidence: 'none',
-    };
-  }
-
-  const langName = typeof language === 'object' ? (language?.name || '') : (language || '');
-  const lines = code.split('\n');
-  const cleanCode = stripComments(code, langName);
-
-  const breakdown = [];
-  const tips = [];
-
-  // ─── Detect Patterns ────────────────────────────────────────────────
-
-  const loopAnalysis = analyzeLoops(cleanCode, lines);
-  const recursionAnalysis = analyzeRecursion(cleanCode, langName);
-  const dsAnalysis = analyzeDataStructures(cleanCode);
-  const sortAnalysis = analyzeSortingCalls(cleanCode);
-  const mathAnalysis = analyzeMathPatterns(cleanCode);
-
-  // ─── Determine Time Complexity ──────────────────────────────────────
-
-  let timeComplexities = [];
-
-  // Loop nesting
-  if (loopAnalysis.maxNesting >= 3) {
-    timeComplexities.push({ order: 6, label: 'O(n³)', reason: `Triple-nested loop (depth ${loopAnalysis.maxNesting})` });
-    breakdown.push({ icon: '🔄', text: `Triple-nested loop detected (depth ${loopAnalysis.maxNesting})`, line: loopAnalysis.deepestLine });
-    tips.push('Consider whether all 3 nested loops are necessary — sometimes you can reduce with hashing or sorting.');
-  } else if (loopAnalysis.maxNesting === 2) {
-    timeComplexities.push({ order: 5, label: 'O(n²)', reason: 'Double-nested loop' });
-    breakdown.push({ icon: '🔄', text: 'Nested loop detected (depth 2)', line: loopAnalysis.deepestLine });
-    tips.push('Nested loops give O(n²). Consider using a HashMap or Set to reduce to O(n).');
-  } else if (loopAnalysis.totalLoops > 0) {
-    if (loopAnalysis.hasHalving) {
-      timeComplexities.push({ order: 2, label: 'O(log n)', reason: 'Loop with halving pattern (binary search)' });
-      breakdown.push({ icon: '🔍', text: 'Halving/binary search pattern in loop', line: loopAnalysis.halvingLine });
-    } else {
-      timeComplexities.push({ order: 3, label: 'O(n)', reason: 'Single loop iterating over input' });
-      breakdown.push({ icon: '🔄', text: `${loopAnalysis.totalLoops} loop(s) — single-level iteration`, line: loopAnalysis.firstLoopLine });
+  const empty = { time: '—', space: '—', breakdown: [], tips: [], confidence: 'none' };
+  if (!code?.trim()) return empty;
+  const lang = String(typeof language === 'object' ? language?.name || '' : language || '').toLowerCase();
+  if (lang && !/python|java|javascript|typescript|c\+\+|\bc\b|c#|go|rust|swift|kotlin/.test(lang)) return empty;
+  const python = lang.includes('python');
+  const cleaned = mask(code, python), lines = cleaned.split('\n');
+  const loops = loopsIn(lines, python);
+  const collections = collectionTypes(cleaned);
+  const breakdown = [], tips = [];
+  let time = O1, space = O1, unknown = false, uncertain = false;
+  for (const loop of loops) {
+    if (!loop.order) {
+      unknown = true;
+      breakdown.push({ icon: '❔', text: 'Loop bound depends on its exit condition', line: loop.line });
+      continue;
     }
+    let cost = loop.order;
+    for (let p = loop.parent; p; p = p.parent) cost = product(cost, p.order || O1);
+    time = max(time, cost);
+    breakdown.push({ icon: '🔄', text: (loop.depth > 1 ? 'Nested loop' : 'Loop') + ': ' + display(cost) + ' estimated for this path', line: loop.line });
   }
 
-  // Recursion
-  if (recursionAnalysis.detected) {
-    if (recursionAnalysis.hasMemoization) {
-      timeComplexities.push({ order: 3, label: 'O(n)', reason: 'Recursion with memoization/DP' });
-      breakdown.push({ icon: '🧠', text: 'Recursion with memoization (top-down DP)', line: recursionAnalysis.line });
-      tips.push('Memoization reduces exponential recursion to O(n) — great optimization!');
-    } else if (recursionAnalysis.branchingFactor >= 2) {
-      timeComplexities.push({ order: 8, label: 'O(2ⁿ)', reason: 'Branching recursion without memoization' });
-      breakdown.push({ icon: '🌳', text: `Branching recursion (factor ${recursionAnalysis.branchingFactor}) without memoization`, line: recursionAnalysis.line });
-      tips.push('Add memoization (HashMap/array cache) to reduce from O(2ⁿ) to O(n).');
-    } else {
-      timeComplexities.push({ order: 3, label: 'O(n)', reason: 'Linear recursion' });
-      breakdown.push({ icon: '🔁', text: 'Linear recursion (single recursive call)', line: recursionAnalysis.line });
-      tips.push('Linear recursion can often be converted to an iterative loop to save stack space.');
-    }
-  }
-
-  // Sorting
-  if (sortAnalysis.detected) {
-    timeComplexities.push({ order: 4, label: 'O(n log n)', reason: sortAnalysis.reason });
-    breakdown.push({ icon: '📊', text: sortAnalysis.reason, line: sortAnalysis.line });
-  }
-
-  // Math patterns
-  if (mathAnalysis.detected) {
-    timeComplexities.push({ order: mathAnalysis.order, label: mathAnalysis.label, reason: mathAnalysis.reason });
-    breakdown.push({ icon: '🧮', text: mathAnalysis.reason, line: mathAnalysis.line });
-  }
-
-  // If nothing detected
-  if (timeComplexities.length === 0) {
-    timeComplexities.push({ order: 1, label: 'O(1)', reason: 'No loops, recursion, or iterative patterns detected' });
-    breakdown.push({ icon: '⚡', text: 'Constant-time operations only' });
-  }
-
-  // Pick the dominant (highest-order) time complexity
-  timeComplexities.sort((a, b) => b.order - a.order);
-  const dominantTime = timeComplexities[0].label;
-
-  // ─── Determine Space Complexity ─────────────────────────────────────
-
-  let spaceComplexities = [];
-
-  if (dsAnalysis.has2DArray) {
-    spaceComplexities.push({ order: 5, label: 'O(n²)', reason: '2D array/matrix allocation' });
-    breakdown.push({ icon: '📦', text: '2D array/matrix detected — O(n²) space', line: dsAnalysis.line2D });
-  }
-
-  if (dsAnalysis.hasHashMap || dsAnalysis.hasSet || dsAnalysis.hasList) {
-    spaceComplexities.push({ order: 3, label: 'O(n)', reason: 'Dynamic data structure (HashMap/Set/List)' });
-    const structures = [];
-    if (dsAnalysis.hasHashMap) structures.push('HashMap/Dict');
-    if (dsAnalysis.hasSet) structures.push('Set');
-    if (dsAnalysis.hasList) structures.push('ArrayList/List');
-    breakdown.push({ icon: '🗂️', text: `${structures.join(', ')} used — O(n) space` });
-  }
-
-  if (dsAnalysis.hasArray && !dsAnalysis.has2DArray) {
-    spaceComplexities.push({ order: 3, label: 'O(n)', reason: 'Array allocation' });
-  }
-
-  if (recursionAnalysis.detected && !recursionAnalysis.isTailRecursive) {
-    spaceComplexities.push({ order: 3, label: 'O(n)', reason: 'Recursive call stack' });
-    breakdown.push({ icon: '📚', text: 'Recursion uses O(n) stack space' });
-  }
-
-  if (spaceComplexities.length === 0) {
-    spaceComplexities.push({ order: 1, label: 'O(1)', reason: 'Only primitive variables used' });
-  }
-
-  spaceComplexities.sort((a, b) => b.order - a.order);
-  const dominantSpace = spaceComplexities[0].label;
-
-  // ─── Confidence ─────────────────────────────────────────────────────
-
-  const confidence = timeComplexities.length + spaceComplexities.length > 2 ? 'high' : loopAnalysis.totalLoops > 0 || recursionAnalysis.detected ? 'medium' : 'low';
-
-  return {
-    time: dominantTime,
-    space: dominantSpace,
-    breakdown,
-    tips,
-    confidence,
-  };
-}
-
-
-// ─── Helper: Strip Comments ───────────────────────────────────────────────
-
-function stripComments(code, lang) {
-  let clean = code;
-  clean = clean.replace(/\/\*[\s\S]*?\*\//g, '');
-  clean = clean.replace(/\/\/.*$/gm, '');
-  if (/python|ruby/i.test(lang)) {
-    clean = clean.replace(/#.*$/gm, '');
-    clean = clean.replace(/"""[\s\S]*?"""/g, '');
-    clean = clean.replace(/'''[\s\S]*?'''/g, '');
-  }
-  return clean;
-}
-
-
-// ─── Helper: Analyze Loops ────────────────────────────────────────────────
-
-function analyzeLoops(code, lines) {
-  const result = {
-    totalLoops: 0,
-    maxNesting: 0,
-    deepestLine: null,
-    firstLoopLine: null,
-    hasHalving: false,
-    halvingLine: null,
-  };
-
-  let currentNesting = 0;
-  let inLoop = 0;
-  const loopPattern = /\b(for|while)\s*[\s(]/;
-  const halvingPattern = /\/\s*2|>>\s*1|\/=\s*2|low\s*\+\s*\(.*high|mid|left\s*\+\s*\(.*right/i;
-
-  lines.forEach((line, idx) => {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*')) return;
-
-    if (loopPattern.test(trimmed)) {
-      result.totalLoops++;
-      inLoop++;
-      currentNesting++;
-
-      if (!result.firstLoopLine) result.firstLoopLine = idx + 1;
-      if (currentNesting > result.maxNesting) {
-        result.maxNesting = currentNesting;
-        result.deepestLine = idx + 1;
-      }
-
-      if (halvingPattern.test(trimmed)) {
-        result.hasHalving = true;
-        result.halvingLine = idx + 1;
-      }
-    }
-
-    if (inLoop > 0 && halvingPattern.test(trimmed) && !result.hasHalving) {
-      result.hasHalving = true;
-      result.halvingLine = idx + 1;
-    }
-
-    const opens = (trimmed.match(/\{/g) || []).length;
-    const closes = (trimmed.match(/\}/g) || []).length;
-
-    if (closes > 0 && inLoop > 0) {
-      currentNesting = Math.max(0, currentNesting - closes);
-      inLoop = Math.max(0, inLoop - closes);
-    }
-  });
-
-  // Python indentation-based nesting detection
-  if (result.totalLoops > 1 && result.maxNesting <= 1) {
-    let prevLoopIndent = -1;
-    let pythonMaxNesting = 0;
-    let pythonCurrentNesting = 0;
-
-    lines.forEach((line, idx) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      const indent = line.length - line.trimStart().length;
-
-      if (loopPattern.test(trimmed)) {
-        if (prevLoopIndent >= 0 && indent > prevLoopIndent) {
-          pythonCurrentNesting++;
-        } else {
-          pythonCurrentNesting = 1;
-        }
-        prevLoopIndent = indent;
-
-        if (pythonCurrentNesting > pythonMaxNesting) {
-          pythonMaxNesting = pythonCurrentNesting;
-          result.deepestLine = idx + 1;
-        }
-      }
-    });
-
-    if (pythonMaxNesting > result.maxNesting) {
-      result.maxNesting = pythonMaxNesting;
-    }
-  }
-
-  return result;
-}
-
-
-// ─── Helper: Analyze Recursion ────────────────────────────────────────────
-
-function analyzeRecursion(code) {
-  const result = {
-    detected: false,
-    branchingFactor: 0,
-    hasMemoization: false,
-    isTailRecursive: false,
-    line: null,
-  };
-
-  const funcDefs = [];
-  const javaFuncPattern = /(?:public|private|protected|static|\s)+\w+\s+(\w+)\s*\([^)]*\)\s*\{/g;
-  const pyFuncPattern = /def\s+(\w+)\s*\([^)]*\)\s*:/g;
-  const jsFuncPattern = /(?:function\s+(\w+)|(?:const|let|var)\s+(\w+)\s*=\s*(?:function|\([^)]*\)\s*=>))/g;
-
-  let match;
-  while ((match = javaFuncPattern.exec(code)) !== null) {
-    funcDefs.push({ name: match[1], index: match.index });
-  }
-  while ((match = pyFuncPattern.exec(code)) !== null) {
-    funcDefs.push({ name: match[1], index: match.index });
-  }
-  while ((match = jsFuncPattern.exec(code)) !== null) {
-    funcDefs.push({ name: match[1] || match[2], index: match.index });
-  }
-
-  const lines = code.split('\n');
-
-  funcDefs.forEach((func) => {
-    if (!func.name || func.name === 'main') return;
-
-    const callPattern = new RegExp(`\\b${func.name}\\s*\\(`, 'g');
-    const allCalls = [...code.matchAll(callPattern)];
-    const recursiveCalls = allCalls.length - 1;
-
-    if (recursiveCalls >= 1) {
-      result.detected = true;
-
-      lines.forEach((line, idx) => {
-        if (callPattern.test(line) && idx > 0) {
-          result.line = idx + 1;
-        }
-      });
-
-      lines.forEach((line) => {
-        const lineCalls = [...line.matchAll(callPattern)];
-        if (lineCalls.length >= 2) {
-          result.branchingFactor = Math.max(result.branchingFactor, lineCalls.length);
-        }
-      });
-
-      if (result.branchingFactor === 0 && recursiveCalls >= 1) {
-        result.branchingFactor = 1;
-      }
-    }
-  });
-
-  // Check for memoization
-  const memoPatterns = [
-    /memo|cache|dp\[|dp\s*=|@lru_cache|@cache|functools/i,
-    /Map\s*<.*>\s*\w+\s*=\s*new\s*HashMap/i,
-    /\bdict\s*\(\)/i,
+  const operations = [
+    { re: /\b(?:sorted|Arrays\.sort|Collections\.sort|std::sort)\s*\(|\.sort\s*\(/, order: { n: 1, log: 1 }, name: 'Sorting' },
+    { re: /\b(?:sum|min|max|any|all|join)\s*\(|\.split\s*\(|\.filter\s*\(|\.map\s*\(|\.reduce\s*\(/, order: ON, name: 'Collection scan or string split' },
+    { re: /\b(?:binarySearch|bisect_left|bisect_right|lower_bound|upper_bound)\s*\(/, order: OLOG, name: 'Binary search' },
   ];
-
-  if (result.detected) {
-    result.hasMemoization = memoPatterns.some((p) => p.test(code));
-  }
-
-  return result;
-}
-
-
-// ─── Helper: Analyze Data Structures ──────────────────────────────────────
-
-function analyzeDataStructures(code) {
-  return {
-    hasHashMap: /HashMap|TreeMap|unordered_map|dict\(|defaultdict|Map\(\)|new\s+Map/i.test(code),
-    hasSet: /HashSet|TreeSet|unordered_set|set\(|new\s+Set/i.test(code),
-    hasList: /ArrayList|LinkedList|vector|list\(/i.test(code),
-    hasArray: /new\s+\w+\[|int\s*\[|String\s*\[|char\s*\[|double\s*\[|boolean\s*\[|float\s*\[/i.test(code),
-    has2DArray: /new\s+\w+\[\w+\]\[\w+\]|int\s*\[\s*\]\s*\[\s*\]|dp\s*\[\s*\w+\s*\]\s*\[\s*\w+\s*\]/i.test(code),
-    hasStack: /Stack|Deque|ArrayDeque|\.push\(|\.pop\(/i.test(code),
-    hasQueue: /Queue|\.offer\(|\.poll\(/i.test(code),
-    hasPriorityQueue: /PriorityQueue|heapq|heappush|heappop/i.test(code),
-    line2D: null,
-  };
-}
-
-
-// ─── Helper: Analyze Sorting Calls ────────────────────────────────────────
-
-function analyzeSortingCalls(code) {
-  const result = { detected: false, reason: '', line: null };
-
-  const lines = code.split('\n');
-  const sortPatterns = [
-    { pattern: /Arrays\.sort/i, reason: 'Arrays.sort() — dual-pivot Quicksort O(n log n)' },
-    { pattern: /Collections\.sort/i, reason: 'Collections.sort() — TimSort O(n log n)' },
-    { pattern: /\.sort\(/i, reason: '.sort() — built-in sorting O(n log n)' },
-    { pattern: /sorted\(/i, reason: 'sorted() — Python TimSort O(n log n)' },
-    { pattern: /std::sort/i, reason: 'std::sort — C++ IntroSort O(n log n)' },
-    { pattern: /qsort/i, reason: 'qsort() — C Quicksort O(n log n)' },
-  ];
-
-  lines.forEach((line, idx) => {
-    if (result.detected) return;
-    sortPatterns.forEach((sp) => {
-      if (sp.pattern.test(line)) {
-        result.detected = true;
-        result.reason = sp.reason;
-        result.line = idx + 1;
+  for (let i = 0; i < lines.length; i++) {
+    // Java List.contains scans elements, whereas HashSet.contains is average
+    // constant time and TreeSet.contains follows its balanced tree height.
+    for (const lookup of lines[i].matchAll(/\b(\w+)\s*\.\s*(contains|containsValue|indexOf|lastIndexOf)\s*\(/g)) {
+      const kind = collections.get(lookup[1]);
+      const listLookup = /^(?:ArrayList|LinkedList|List)$/.test(kind) && lookup[2] !== 'containsValue';
+      const hashLookup = /^(?:HashSet|LinkedHashSet)$/.test(kind) && lookup[2] === 'contains';
+      const treeLookup = kind === 'TreeSet' && lookup[2] === 'contains';
+      const mapValueLookup = /Map$/.test(kind || '') && lookup[2] === 'containsValue';
+      if (!listLookup && !hashLookup && !treeLookup && !mapValueLookup) continue;
+      let cost = treeLookup ? OLOG : hashLookup ? O1 : ON;
+      const enclosing = loops.filter((loop) => loop.line <= i + 1 && i + 1 <= loop.end &&
+        (loop.line === i + 1 ? lines[i].indexOf(lookup[0]) > lines[i].indexOf(loop.header) :
+          python ? lines[i].length - lines[i].trimStart().length > lines[loop.line - 1].length - lines[loop.line - 1].trimStart().length : true));
+      for (const loop of enclosing) cost = product(cost, loop.order || O1);
+      time = max(time, cost);
+      breakdown.push({ icon: '🔎', text: kind + '.' + lookup[2] + '() on ' + lookup[1] + ': ' + display(cost) +
+        (hashLookup ? ' average' : '') + (enclosing.length ? ' including the enclosing loop' : ''), line: i + 1 });
+      if (listLookup && enclosing.length && !tips.includes('Use a HashSet for repeated membership checks if ordering and duplicates permit it.')) {
+        tips.push('Use a HashSet for repeated membership checks if ordering and duplicates permit it.');
       }
-    });
-  });
-
-  return result;
-}
-
-
-// ─── Helper: Analyze Math Patterns ────────────────────────────────────────
-
-function analyzeMathPatterns(code) {
-  const result = { detected: false, order: 1, label: 'O(1)', reason: '', line: null };
-
-  if (/sieve|isPrime\s*\[|prime\s*\[/i.test(code) && /sqrt|Math\.sqrt/i.test(code)) {
-    result.detected = true;
-    result.order = 4;
-    result.label = 'O(n log log n)';
-    result.reason = 'Sieve of Eratosthenes pattern detected';
+    }
+    for (const op of operations) {
+      if (!op.re.test(lines[i])) continue;
+      let cost = op.order;
+      // A built-in operation in a loop is repeated for every iteration.
+      const enclosing = loops.filter((loop) => loop.line <= i + 1 && i + 1 <= loop.end &&
+        (loop.line === i + 1 ? lines[i].search(op.re) > lines[i].indexOf(loop.header) :
+          python ? lines[i].length - lines[i].trimStart().length > lines[loop.line - 1].length - lines[loop.line - 1].trimStart().length : true));
+      for (const loop of enclosing) cost = product(cost, loop.order || O1);
+      time = max(time, cost);
+      breakdown.push({ icon: '⚙️', text: op.name + ': ' + display(cost), line: i + 1 });
+      if (/\bsorted\s*\(/.test(lines[i])) space = max(space, ON);
+      break;
+    }
   }
 
-  if (/pow|power|fastPow/i.test(code) && /\/\s*2|>>\s*1/i.test(code)) {
-    result.detected = true;
-    result.order = 2;
-    result.label = 'O(log n)';
-    result.reason = 'Fast exponentiation / binary power pattern';
+  // Collection constructors and bulk methods hide iteration inside the JDK.
+  // Match across line breaks so new ArrayList<>(Arrays.asList(...)) is visible.
+  const copyPattern = /\bnew\s+(ArrayList|LinkedList|HashSet|LinkedHashSet|TreeSet)\s*(?:<[^>]*>)?\s*\(\s*(?:(Arrays\s*\.\s*asList|List\s*\.\s*of)\s*\(|([a-zA-Z_]\w*)\s*\))/g;
+  for (const match of cleaned.matchAll(copyPattern)) {
+    const sourceName = match[3];
+    if (sourceName && !collections.has(sourceName)) continue;
+    const line = cleaned.slice(0, match.index).split('\n').length;
+    const offset = match.index - cleaned.lastIndexOf('\n', match.index - 1) - 1;
+    const cost = product(ON, enclosingLoopCost(loops, lines, line, offset, python));
+    time = max(time, cost);
+    space = max(space, ON);
+    breakdown.push({ icon: '📋', text: match[1] + ' constructor copies ' +
+      (sourceName || 'the supplied elements') + ': ' + display(cost) + ' time, O(n) space', line });
   }
 
-  return result;
+  for (const match of cleaned.matchAll(/\b([a-zA-Z_]\w*)\s*\.\s*addAll\s*\(\s*([a-zA-Z_]\w*)\s*\)/g)) {
+    const targetKind = collections.get(match[1]);
+    if (!targetKind || !collections.has(match[2])) continue;
+    const line = cleaned.slice(0, match.index).split('\n').length;
+    const offset = match.index - cleaned.lastIndexOf('\n', match.index - 1) - 1;
+    const perCall = targetKind === 'TreeSet' ? { n: 1, log: 1 } : ON;
+    const cost = product(perCall, enclosingLoopCost(loops, lines, line, offset, python));
+    time = max(time, cost);
+    space = max(space, ON);
+    breakdown.push({ icon: '📥', text: targetKind + '.addAll(' + match[2] + ') visits the source elements: ' +
+      display(cost) + ' time' + (targetKind === 'TreeSet' ? '' : ' on average'), line });
+  }
+
+  const recursion = recursionIn(lines, python);
+  if (recursion) {
+    if (recursion.calls > 1 && !recursion.memo) time = { exponential: true };
+    else time = max(time, ON);
+    space = max(space, ON);
+    uncertain = true;
+    breakdown.push({ icon: '🌳', text: (recursion.calls > 1 ? 'Branching' : 'Single-call') + ' recursion; stack grows with depth', line: recursion.line });
+    if (recursion.calls > 1 && !recursion.memo) tips.push('Check whether memoization avoids repeated recursive calls.');
+  }
+
+  const matrix = /\bnew\s+\w+\s*\[\s*[a-zA-Z_]\w*\s*\]\s*\[\s*[a-zA-Z_]\w*\s*\]/;
+  const vector = /\bnew\s+\w+\s*\[\s*[a-zA-Z_]\w*\s*\]|\[\s*0\s*\]\s*\*\s*[a-zA-Z_]\w*|\b(?:list|set|dict)\s*\(\s*(?:range|map|filter)/;
+  for (let i = 0; i < lines.length; i++) {
+    const allocation = matrix.test(lines[i]) ? { n: 2, log: 0 } : vector.test(lines[i]) ? ON : null;
+    if (allocation) {
+      space = max(space, allocation);
+      breakdown.push({ icon: '📦', text: 'Input-sized allocation: ' + display(allocation) + ' auxiliary space', line: i + 1 });
+    }
+  }
+  if (/\b(?:split|readlines)\s*\(|\.split\s*\(/.test(cleaned)) {
+    space = max(space, ON);
+    breakdown.push({ icon: '📦', text: 'Splitting input allocates a collection proportional to its size' });
+  }
+  if (loops.some((loop) => loop.order?.n > 0 &&
+      /\.(?:append|add|push|put|offer|emplace_back|push_back|insert|set)\s*\(/.test(lines.slice(loop.line, loop.end).join(' ')))) {
+    space = max(space, ON);
+    uncertain = true;
+    breakdown.push({ icon: '🗂️', text: 'Collection may grow during input-sized iteration' });
+  }
+  if (!breakdown.length) breakdown.push({ icon: '⚡', text: 'No input-sized work or allocation recognized' });
+  if (uncertain || unknown) tips.push('Source estimate only: check bounds, called functions, and input sizes.');
+  return {
+    time: unknown ? 'Unknown' : time.exponential ? 'O(2ⁿ)' : display(time),
+    space: display(space), breakdown, tips,
+    confidence: unknown || uncertain ? 'low' : 'medium',
+  };
 }

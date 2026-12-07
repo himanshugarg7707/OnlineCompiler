@@ -596,6 +596,7 @@ async function judge0CeExecute(code, languageId, stdin = '') {
         error: result.stderr || '',
         time: result.time || elapsed,
         memory: result.memory || 0,
+        memoryMeasured: Number(result.memory) > 0,
         statusCode: 0,
       };
     }
