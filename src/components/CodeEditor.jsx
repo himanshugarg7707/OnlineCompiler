@@ -6,7 +6,7 @@ import { validateCodeSyntax } from '../services/syntaxValidatorService';
 import { getInlineCompletion } from '../services/aiService';
 import { computeDiffHunks, applyHunkToText } from '../services/diffService';
 import { registerCrossFileProviders, updateIntelliSenseWorkspace } from '../services/crossFileIntelliSense';
-import { AlertCircle, Plus, Folder, RotateCcw, Check, X, GitCompare, ChevronUp, ChevronDown } from 'lucide-react';
+import { AlertCircle, Plus, Folder, FolderOpen, RotateCcw, Check, X, GitCompare, ChevronUp, ChevronDown } from 'lucide-react';
 import LanguageIcon from './LanguageIcon';
 import FileTabs from './FileTabs';
 import JupyterNotebookEditor from './JupyterNotebookEditor';
@@ -1243,6 +1243,22 @@ export default function CodeEditor() {
               </p>
 
               <div className="empty-state-shortcuts">
+                <button
+                  type="button"
+                  className="empty-shortcut-btn"
+                  onClick={() => {
+                    if (window.webkit?.messageHandlers?.nativeHost) {
+                      window.webkit.messageHandlers.nativeHost.postMessage({ type: 'open_local_folder' });
+                    } else {
+                      dispatch({ type: 'TOGGLE_WORKSPACES_MODAL' });
+                    }
+                  }}
+                >
+                  <span className="shortcut-icon"><FolderOpen size={14} /></span>
+                  <span className="shortcut-label">Open Folder</span>
+                  <kbd className="shortcut-kbd">⌘O</kbd>
+                </button>
+
                 <button
                   type="button"
                   className="empty-shortcut-btn"

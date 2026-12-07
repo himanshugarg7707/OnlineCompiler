@@ -153,6 +153,10 @@
   box-sizing: border-box;
 }
 
+.liquid-glass-ui .empty-workspace-state {
+  background: transparent;
+}
+
 .empty-state-content {
   display: flex;
   flex-direction: column;
