@@ -1241,7 +1241,7 @@ function AppContent() {
         )}
       </div>
 
-      <CodingPet />
+      {createPortal(<CodingPet />, document.body)}
       <StatusBar />
 
       {/* Floating Toast Notification (Compact Right-Bottom Green Tick Circle) */}

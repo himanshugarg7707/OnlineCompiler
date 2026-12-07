@@ -22,21 +22,21 @@ const DEFAULT_PET_SNIPPETS = [
 ];
 
 const PET_META = {
-  cat: { label: 'Shorthair Cat', emoji: '🐱' },
-  fox: { label: 'Red Fox', emoji: '🦊' },
-  dog: { label: 'Shiba Inu', emoji: '🐶' },
-  duck: { label: 'Mallard Duck', emoji: '🦆' },
-  bot: { label: 'Desktop Bot', emoji: '🤖' },
+  cat: { label: 'Shorthair Cat' },
+  fox: { label: 'Red Fox' },
+  dog: { label: 'Shiba Inu' },
+  duck: { label: 'Mallard Duck' },
+  bot: { label: 'Desktop Bot' },
 };
 
 const TYPING_ACTIONS = ['paw-tap', 'tail-swish', 'head-tilt', 'ear-perk'];
 
 const CLICK_REACTIONS = [
-  { anim: 'pounce', text: 'Clean syntax! 🐾' },
-  { anim: 'stretch', text: 'Ready to compile! ✨' },
-  { anim: 'nod', text: 'Double-tap me for snippets 📦' },
-  { anim: 'shake', text: 'Zero bugs on my watch! 💙' },
-  { anim: 'perk', text: 'Keep shipping! 🚀' },
+  { anim: 'pounce', text: 'Good to see you.' },
+  { anim: 'stretch', text: 'I am here.' },
+  { anim: 'nod', text: 'Double tap for snippets.' },
+  { anim: 'shake', text: 'Taking a closer look.' },
+  { anim: 'perk', text: 'Ready when you are.' },
 ];
 
 function loadPetSnippets() {
@@ -52,8 +52,8 @@ function loadPetSnippets() {
 
 function clampPos(x, y) {
   if (typeof window === 'undefined') return { x: 20, y: 20 };
-  const maxX = Math.max(12, window.innerWidth - 84);
-  const maxY = Math.max(12, window.innerHeight - 92);
+  const maxX = Math.max(12, window.innerWidth - 100);
+  const maxY = Math.max(12, window.innerHeight - 116);
   return {
     x: Math.min(Math.max(12, x), maxX),
     y: Math.min(Math.max(12, y), maxY),
@@ -71,7 +71,7 @@ function loadInitialPos() {
     }
   } catch {}
   if (typeof window !== 'undefined') {
-    return clampPos(window.innerWidth - 96, window.innerHeight - 108);
+    return clampPos(window.innerWidth - 112, window.innerHeight - 124);
   }
   return { x: 800, y: 500 };
 }
@@ -335,7 +335,7 @@ function PetSvg({ petType }) {
 }
 
 export default function CodingPet() {
-  const { state, dispatch, showToast } = useApp();
+  const { state, showToast } = useApp();
   const petConfig = state.config?.codingPet || { enabled: true, petType: 'cat', name: 'Byte' };
   const isEnabled = petConfig.enabled !== false;
   const petType = PET_META[petConfig.petType] ? petConfig.petType : 'cat';
@@ -343,6 +343,8 @@ export default function CodingPet() {
 
   const [pos, setPos] = useState(loadInitialPos);
   const [isDragging, setIsDragging] = useState(false);
+  const [isWalking, setIsWalking] = useState(false);
+  const [facing, setFacing] = useState(1);
   const [isTyping, setIsTyping] = useState(false);
   const [actionIdx, setActionIdx] = useState(0);
   const [reaction, setReaction] = useState(null);
@@ -356,6 +358,9 @@ export default function CodingPet() {
   const idleTimerRef = useRef(null);
   const reactionTimerRef = useRef(null);
   const tapTimerRef = useRef(null);
+  const walkTimerRef = useRef(null);
+  const walkEndRef = useRef(null);
+  const walkingRef = useRef(false);
   const dragStateRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
   const wrapRef = useRef(null);
 
@@ -372,6 +377,43 @@ export default function CodingPet() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Wander in short, irregular walks. Pause during a drag or while the snippet pocket is open.
+  useEffect(() => {
+    if (!isEnabled || drawerOpen) return undefined;
+    let cancelled = false;
+    const schedule = () => {
+      walkTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        if (dragStateRef.current.active) {
+          schedule();
+          return;
+        }
+        const dx = (Math.random() < 0.5 ? -1 : 1) * (55 + Math.random() * 105);
+        const dy = (Math.random() - 0.5) * 76;
+        walkingRef.current = true;
+        setIsWalking(true);
+        setPos((current) => {
+          const next = clampPos(current.x + dx, current.y + dy);
+          setFacing(next.x >= current.x ? 1 : -1);
+          return next;
+        });
+        walkEndRef.current = window.setTimeout(() => {
+          walkingRef.current = false;
+          setIsWalking(false);
+          schedule();
+        }, 1900);
+      }, 3600 + Math.random() * 4200);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(walkTimerRef.current);
+      window.clearTimeout(walkEndRef.current);
+      walkingRef.current = false;
+      setIsWalking(false);
+    };
+  }, [isEnabled, drawerOpen]);
 
   // Typing activity: perform in-place actions ONLY while typing, stop completely when idle
   useEffect(() => {
@@ -414,12 +456,18 @@ export default function CodingPet() {
   const handlePointerDown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    window.clearTimeout(walkEndRef.current);
+    walkingRef.current = false;
+    setIsWalking(false);
+    const visibleRect = wrapRef.current?.getBoundingClientRect();
+    const visiblePos = visibleRect ? clampPos(visibleRect.left, visibleRect.top) : pos;
+    setPos(visiblePos);
     dragStateRef.current = {
       active: true,
       startX: e.clientX,
       startY: e.clientY,
-      origX: pos.x,
-      origY: pos.y,
+      origX: visiblePos.x,
+      origY: visiblePos.y,
       moved: false,
     };
 
@@ -431,6 +479,7 @@ export default function CodingPet() {
         setIsDragging(true);
       }
       if (dragStateRef.current.moved) {
+        setFacing(dx >= 0 ? 1 : -1);
         setPos(clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy));
       }
     };
@@ -469,7 +518,7 @@ export default function CodingPet() {
     tapTimerRef.current = setTimeout(() => {
       tapTimerRef.current = null;
       triggerReaction();
-    }, 210);
+    }, 320);
   };
 
   const handlePetDoubleClick = () => {
@@ -536,20 +585,6 @@ export default function CodingPet() {
     setSnippets((prev) => prev.filter((s) => s.id !== id));
   };
 
-  const handleSwitchPetType = (nextType) => {
-    dispatch({
-      type: 'UPDATE_CONFIG',
-      payload: {
-        codingPet: {
-          ...petConfig,
-          enabled: true,
-          petType: nextType,
-        },
-      },
-    });
-    triggerReaction();
-  };
-
   if (!isEnabled) return null;
 
   const currentAction = isTyping ? TYPING_ACTIONS[actionIdx] : 'idle';
@@ -558,7 +593,7 @@ export default function CodingPet() {
 
   return (
     <div
-      className={`coding-pet-anchor ${openBelow ? 'pop-below' : 'pop-above'} ${openRight ? 'align-left' : 'align-right'}`}
+      className={`coding-pet-anchor ${openBelow ? 'pop-below' : 'pop-above'} ${openRight ? 'align-left' : 'align-right'} ${isDragging ? 'dragging' : ''} ${isWalking ? 'walking' : ''}`}
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
       ref={wrapRef}
     >
@@ -574,7 +609,7 @@ export default function CodingPet() {
         <div className="coding-pet-pocket" role="dialog" aria-label={`${petName}'s Snippet Pocket`}>
           <div className="pet-pocket-header">
             <div className="pet-pocket-title">
-              <span>{PET_META[petType].emoji}</span>
+              <Heart size={20} aria-hidden="true" />
               <div>
                 <strong>{petName}'s Pocket</strong>
                 <span className="pet-pocket-sub">{snippets.length} stored snippet{snippets.length === 1 ? '' : 's'}</span>
@@ -588,20 +623,6 @@ export default function CodingPet() {
                 <X size={13} />
               </button>
             </div>
-          </div>
-
-          <div className="pet-type-strip">
-            {Object.entries(PET_META).map(([key, meta]) => (
-              <button
-                key={key}
-                type="button"
-                className={`pet-type-pill ${petType === key ? 'active' : ''}`}
-                onClick={() => handleSwitchPetType(key)}
-                title={meta.label}
-              >
-                {meta.emoji}
-              </button>
-            ))}
           </div>
 
           <div className="pet-pocket-actions">
@@ -672,14 +693,14 @@ export default function CodingPet() {
       {/* Full-Shape Draggable Pet (No Circle Container) */}
       <button
         type="button"
-        className={`coding-pet-avatar ${isDragging ? 'dragging' : ''} ${isTyping ? `typing action-${currentAction}` : 'idle'} ${reaction ? `react-${reaction.anim}` : ''}`}
+        className={`coding-pet-avatar ${isDragging ? 'dragging' : ''} ${isWalking ? 'walking' : ''} ${isTyping ? `typing action-${currentAction}` : ''} ${reaction ? `react-${reaction.anim}` : ''}`}
         onPointerDown={handlePointerDown}
         onClick={handlePetClick}
         onDoubleClick={handlePetDoubleClick}
         title={`${petName} (${PET_META[petType].label}) · Drag to move · Tap to interact · Double-tap for snippets`}
         aria-label={`Coding Pet ${petName}`}
       >
-        <PetSvg petType={petType} />
+        <span className="pet-facing" style={{ '--pet-facing': facing }}><PetSvg petType={petType} /></span>
       </button>
     </div>
   );

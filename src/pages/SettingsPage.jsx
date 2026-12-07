@@ -2677,7 +2677,7 @@ export default function SettingsPage() {
                 <div className="form-row">
                   <div className="form-label-col">
                     <span className="setting-title">🐾 Coding Pet Companion</span>
-                    <span className="setting-desc">Animated pet that moves while you type, rests still when you pause, reacts to clicks, and stores code snippets</span>
+                    <span className="setting-desc">A draggable companion that wanders nearby. Tap to interact, or double tap to open saved code snippets.</span>
                   </div>
                   <div className="form-input-col">
                     <button
@@ -2702,15 +2702,15 @@ export default function SettingsPage() {
                     <div className="form-row">
                       <div className="form-label-col">
                         <span className="setting-title">Pet Companion Character</span>
-                        <span className="setting-desc">Choose your coding buddy & animation style</span>
+                        <span className="setting-desc">Choose your companion</span>
                       </div>
                       <div className="form-input-col" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                         {[
-                          { id: 'cat', label: '🐱 Pixel Cat' },
-                          { id: 'fox', label: '🦊 Cyber Fox' },
-                          { id: 'dog', label: '🐶 Shiba Dog' },
-                          { id: 'duck', label: '🦆 Astro Duck' },
-                          { id: 'bot', label: '🤖 Mini Bot' },
+                          { id: 'cat', label: 'Cat' },
+                          { id: 'fox', label: 'Fox' },
+                          { id: 'dog', label: 'Shiba Inu' },
+                          { id: 'duck', label: 'Duck' },
+                          { id: 'bot', label: 'Desktop Bot' },
                         ].map((pet) => (
                           <button
                             key={pet.id}
