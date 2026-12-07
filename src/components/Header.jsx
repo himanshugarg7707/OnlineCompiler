@@ -276,12 +276,75 @@ export default function Header() {
 
   const workspaceTitle = state.currentWorkspaceName || 'fullcode-project';
 
+  const handleWindowClose = () => {
+    if (window.webkit?.messageHandlers?.nativeHost) {
+      window.webkit.messageHandlers.nativeHost.postMessage({ type: 'window_close' });
+      return;
+    }
+    if (activeFile && files.length > 1) {
+      dispatch({ type: 'CLOSE_FILE', payload: activeFile.id });
+    }
+  };
+
+  const handleWindowMinimize = () => {
+    if (window.webkit?.messageHandlers?.nativeHost) {
+      window.webkit.messageHandlers.nativeHost.postMessage({ type: 'window_minimize' });
+      return;
+    }
+    dispatch({ type: 'TOGGLE_NAVBAR_MINIMIZED' });
+  };
+
+  const handleWindowFullscreen = () => {
+    if (window.webkit?.messageHandlers?.nativeHost) {
+      window.webkit.messageHandlers.nativeHost.postMessage({ type: 'window_fullscreen' });
+      return;
+    }
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const macTrafficLights = (
+    <div className="mac-traffic-lights" role="group" aria-label="Window controls">
+      <button
+        type="button"
+        className="mac-traffic-btn mac-traffic-close"
+        onClick={handleWindowClose}
+        title="Close"
+        aria-label="Close window"
+      >
+        <span className="mac-traffic-glyph">×</span>
+      </button>
+      <button
+        type="button"
+        className="mac-traffic-btn mac-traffic-minimize"
+        onClick={handleWindowMinimize}
+        title="Minimize"
+        aria-label="Minimize window"
+      >
+        <span className="mac-traffic-glyph">−</span>
+      </button>
+      <button
+        type="button"
+        className="mac-traffic-btn mac-traffic-fullscreen"
+        onClick={handleWindowFullscreen}
+        title="Fullscreen"
+        aria-label="Toggle fullscreen"
+      >
+        <span className="mac-traffic-glyph">⤢</span>
+      </button>
+      <span className="mac-traffic-divider" aria-hidden="true" />
+    </div>
+  );
+
   // Minimized Sleek Header Mode (28px height, maximum screen space for code)
   if (state.navbarMinimized) {
     return (
       <header className="header app-header header-minimized">
         <div className="header-min-left">
-          {isMacNative && <div className="mac-traffic-lights-spacer" />}
+          {macTrafficLights}
           <GodNavLogo
             isMinimized={true}
             onClick={() => dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' })}
@@ -346,9 +409,9 @@ export default function Header() {
   // Standard TopAppBar
   return (
     <header className="header app-header antigravity-top-bar" ref={menuBarRef}>
-      {/* Left: Brand Logo (Aligned directly to the left) */}
+      {/* Left: Embedded Apple Traffic Lights + Brand Logo */}
       <div className="header-left">
-        {isMacNative && <div className="mac-traffic-lights-spacer" />}
+        {macTrafficLights}
         <GodNavLogo onClick={() => dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' })} />
 
         {/* Website Top Menubar (File, Edit, View, Go, Run, More) — Hidden in Native macOS Desktop App */}

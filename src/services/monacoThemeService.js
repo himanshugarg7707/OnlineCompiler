@@ -98,30 +98,32 @@ export function registerCustomThemes(monaco, config) {
     },
   });
 
-  // 0b. Apple Liquid Glass Theme
+  // 0b. Apple Liquid Glass Theme (Xcode / Apple Glass Compiler)
   monaco.editor.defineTheme('fullcode-liquid-glass', {
     base: 'vs-dark',
     inherit: true,
     rules: [
-      { token: 'comment', foreground: '94a3b8', fontStyle: 'italic' },
-      { token: 'keyword', foreground: '7dd3fc', fontStyle: 'bold' },
-      { token: 'string', foreground: '6ee7b7' },
-      { token: 'number', foreground: 'f9a8d4' },
-      { token: 'type', foreground: 'c4b5fd' },
-      { token: 'function', foreground: '38bdf8' },
-      { token: 'variable', foreground: 'f1f5f9' },
-      { token: 'operator', foreground: 'a5b4fc' },
+      { token: 'comment', foreground: '7F8C98', fontStyle: 'italic' },
+      { token: 'keyword', foreground: 'FF7AB2', fontStyle: 'bold' },
+      { token: 'string', foreground: 'FF8170' },
+      { token: 'number', foreground: 'D9C97C' },
+      { token: 'type', foreground: '6BDFFF' },
+      { token: 'class', foreground: '6BDFFF' },
+      { token: 'function', foreground: 'B281FF' },
+      { token: 'method', foreground: 'B281FF' },
+      { token: 'variable', foreground: 'E0E2ED' },
+      { token: 'operator', foreground: 'AAC7FF' },
     ],
     colors: {
-      'editor.background': '#0b101e',
-      'editor.foreground': '#f1f5f9',
-      'editor.lineHighlightBackground': '#ffffff0a',
-      'editor.selectionBackground': '#38bdf835',
-      'editorCursor.foreground': '#7dd3fc',
-      'editorLineNumber.foreground': '#64748b',
-      'editorLineNumber.activeForeground': '#e2e8f0',
-      'minimap.background': '#0b101e',
-      'editorGutter.background': '#0b101e',
+      'editor.background': '#0B0E15',
+      'editor.foreground': '#E0E2ED',
+      'editor.lineHighlightBackground': '#AAC7FF14',
+      'editor.selectionBackground': '#0070E045',
+      'editorCursor.foreground': '#AAC7FF',
+      'editorLineNumber.foreground': '#8B91A0',
+      'editorLineNumber.activeForeground': '#AAC7FF',
+      'minimap.background': '#0B0E15',
+      'editorGutter.background': '#0B0E15',
     },
   });
 

@@ -120,7 +120,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         window.title = "FullCode — Native IDE"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.backgroundColor = NSColor(red: 0.07, green: 0.07, blue: 0.10, alpha: 1.0)
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(red: 0.043, green: 0.055, blue: 0.082, alpha: 1.0)
+        window.standardWindowButton(.closeButton)?.isHidden = true
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
         window.collectionBehavior = [.fullScreenPrimary]
         window.minSize = NSSize(width: 860, height: 540)
         window.isReleasedWhenClosed = false
@@ -1515,6 +1519,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
         case "open_local_file":
             handleOpenLocalFile()
+
+        case "window_close":
+            DispatchQueue.main.async { [weak self] in
+                self?.window.performClose(nil)
+            }
+
+        case "window_minimize":
+            DispatchQueue.main.async { [weak self] in
+                self?.window.miniaturize(nil)
+            }
+
+        case "window_fullscreen":
+            DispatchQueue.main.async { [weak self] in
+                self?.window.toggleFullScreen(nil)
+            }
 
         case "open_website":
             handleOpenWebsite()

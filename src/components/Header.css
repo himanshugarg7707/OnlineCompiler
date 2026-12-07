@@ -194,12 +194,76 @@
   font-size: 11.5px;
 }
 
-/* Header sections */
+/* Embedded Apple macOS Traffic Lights */
 .mac-traffic-lights-spacer {
   width: 72px;
   height: 24px;
   flex-shrink: 0;
   pointer-events: none;
+}
+
+.mac-traffic-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-left: 2px;
+}
+
+.mac-traffic-btn {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 100ms ease-out, filter 100ms ease-out;
+  position: relative;
+}
+
+.mac-traffic-close {
+  background: #ff5f57;
+  border-color: rgba(255, 95, 87, 0.45);
+}
+
+.mac-traffic-minimize {
+  background: #ffbd2e;
+  border-color: rgba(255, 189, 46, 0.45);
+}
+
+.mac-traffic-fullscreen {
+  background: #28c840;
+  border-color: rgba(40, 200, 64, 0.45);
+}
+
+.mac-traffic-glyph {
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 700;
+  color: rgba(15, 23, 42, 0.85);
+  opacity: 0;
+  transition: opacity 100ms ease-out;
+  user-select: none;
+}
+
+.mac-traffic-lights:hover .mac-traffic-glyph {
+  opacity: 1;
+}
+
+.mac-traffic-btn:hover {
+  filter: brightness(1.08);
+  transform: scale(1.06);
+}
+
+.mac-traffic-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-primary, rgba(65, 71, 84, 0.45));
+  margin-left: 4px;
+  margin-right: 2px;
 }
 
 .header-left {
