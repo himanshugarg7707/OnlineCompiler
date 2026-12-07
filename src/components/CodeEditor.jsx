@@ -1257,6 +1257,19 @@ export default function CodeEditor() {
                 <button
                   type="button"
                   className="empty-shortcut-btn"
+                  onClick={() => {
+                    if (!state.explorerOpen) dispatch({ type: 'TOGGLE_EXPLORER' });
+                    setTimeout(() => window.dispatchEvent(new CustomEvent('editor-new-folder')), 50);
+                  }}
+                >
+                  <span className="shortcut-icon"><Folder size={14} /></span>
+                  <span className="shortcut-label">New Folder</span>
+                  <kbd className="shortcut-kbd">⇧⌘N</kbd>
+                </button>
+
+                <button
+                  type="button"
+                  className="empty-shortcut-btn"
                   onClick={() => handleCreateSequentialFile?.()}
                 >
                   <span className="shortcut-icon"><Plus size={14} /></span>

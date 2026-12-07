@@ -1641,7 +1641,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
 
     // ── Window & App Delegate Callbacks ──────────────────────────────────────
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender.orderOut(nil)
+        // Keep window open (avoids black fullscreen Space) and show empty workspace with Open/Create Folder & File
+        dispatchNativeAction("close-all-tabs")
         return false
     }
 
