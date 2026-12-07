@@ -835,12 +835,12 @@ body.liquid-glass-ui {
 
 .liquid-glass-ui .settings-sidebar,
 .liquid-glass-ui .settings-content-area {
-  background: rgba(16, 22, 38, 0.5) !important;
-  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(185%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  border-radius: var(--liquid-radius, 18px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
+  background: rgba(28, 32, 39, 0.72) !important;
+  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
+  border: 1px solid rgba(65, 71, 84, 0.42) !important;
+  border-radius: var(--liquid-radius, 16px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px rgba(0, 0, 0, 0.45) !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   min-height: 0;
@@ -851,12 +851,12 @@ body.liquid-glass-ui {
   width: 52px !important;
   min-width: 52px !important;
   padding: 6px 0 !important;
-  background: rgba(16, 22, 38, 0.54) !important;
-  backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 28px)) saturate(190%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  border-radius: var(--liquid-radius, 18px) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 36px rgba(0, 0, 0, 0.38) !important;
+  background: rgba(28, 32, 39, 0.75) !important;
+  backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 24px)) saturate(180%) !important;
+  border: 1px solid rgba(65, 71, 84, 0.42) !important;
+  border-radius: var(--liquid-radius, 16px) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 36px rgba(0, 0, 0, 0.42) !important;
   overflow: hidden;
 }
 
@@ -888,6 +888,14 @@ body.liquid-glass-ui {
 .liquid-glass-ui .monaco-editor-background,
 .liquid-glass-ui .monaco-editor .minimap {
   background: transparent !important;
+}
+
+.liquid-glass-ui .monaco-editor .sticky-widget {
+  background: rgba(24, 28, 35, 0.88) !important;
+  backdrop-filter: blur(16px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
+  border-bottom: 1px solid rgba(65, 71, 84, 0.45) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
 }
 
 /* Transparent Floating Resizer Gaps */

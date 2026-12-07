@@ -225,7 +225,7 @@ function applyLiquidColorsToRoot(primaryHex, secondaryHex, blurPx, radiusPx) {
   root.style.setProperty('--btn-run-glow', `0 0 22px ${primaryHex}66`);
   root.style.setProperty(
     '--liquid-mesh-bg',
-    `radial-gradient(circle at 15% 20%, ${primaryHex}33 0%, transparent 45%), radial-gradient(circle at 85% 25%, ${secondaryHex}30 0%, transparent 48%), radial-gradient(circle at 50% 85%, ${primaryHex}24 0%, transparent 50%), #070b14`
+    `radial-gradient(circle at 18% 12%, ${primaryHex}1c 0%, transparent 42%), radial-gradient(circle at 82% 88%, ${secondaryHex}14 0%, transparent 45%), #0B0E15`
   );
 }
 

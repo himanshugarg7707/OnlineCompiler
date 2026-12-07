@@ -124,6 +124,9 @@ export function registerCustomThemes(monaco, config) {
       'editorLineNumber.activeForeground': '#AAC7FF',
       'minimap.background': '#0B0E15',
       'editorGutter.background': '#0B0E15',
+      'editorStickyScroll.background': '#181C23',
+      'editorStickyScrollHover.background': '#262A32',
+      'editorStickyScroll.border': '#41475470',
     },
   });
 
