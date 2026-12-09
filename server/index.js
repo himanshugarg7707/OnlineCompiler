@@ -39,6 +39,7 @@ const allowedOrigins = String(process.env.CORS_ORIGIN || '')
 // Middleware
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.TRUST_PROXY === 'false' ? false : hosted && process.env.NODE_ENV === 'production' ? 1 : false);
+const githubPagesOrigin = 'https://himanshugarg7707.github.io';
 const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 const loopbackOrigin = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
 app.use((req, res, next) => {
@@ -55,6 +56,7 @@ app.use((req, res, next) => {
         origin === `https://${host}` ||
         loopbackOrigin.test(origin) ||
         isDeploymentOrigin ||
+        origin === githubPagesOrigin ||
         (origin !== 'null' && allowedOrigins.includes(origin)) ||
         (allowedOrigins.length === 0 && isHttpsOrigin)
       )
