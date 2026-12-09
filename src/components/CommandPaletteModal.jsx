@@ -43,8 +43,8 @@ export default function CommandPaletteModal({
   onOpenSettings,
   onOpenVisualizer,
 }) {
-  const { state, dispatch, handleSelectFile, handleUpdateConfig } = useApp();
-  const { files = [], activeFileId, config = {} } = state;
+  const { state, dispatch, handleSelectFile, navigateToPage } = useApp();
+  const { files = [], activeFileId } = state;
 
   const [mode, setMode] = useState(initialMode); // 'commands' | 'files'
   const [query, setQuery] = useState('');
@@ -157,19 +157,13 @@ export default function CommandPaletteModal({
       },
     },
     {
-      id: 'toggle-copilot',
-      title: `Toggle Inline AI Autocomplete (Currently: ${config.inlineAiAutocomplete !== false ? 'ON' : 'OFF'})`,
-      category: 'AI Assistant',
+      id: 'ai-settings',
+      title: 'Open AI Assistant Settings',
+      category: 'Preferences',
       shortcut: '',
       icon: Sparkles,
-      iconColor: '#f43f5e',
-      action: () => {
-        const nextVal = config.inlineAiAutocomplete === false;
-        handleUpdateConfig?.({ inlineAiAutocomplete: nextVal });
-        window.dispatchEvent(new CustomEvent('fullcode-toast', {
-          detail: { message: nextVal ? '✨ Inline AI Autocomplete Enabled' : 'Inline AI Autocomplete Disabled' }
-        }));
-      },
+      iconColor: '#c084fc',
+      action: () => navigateToPage('settings', 'ai'),
     },
     {
       id: 'toggle-terminal',
@@ -254,8 +248,7 @@ export default function CommandPaletteModal({
     onReopenTab,
     onCloseAllTabs,
     onOpenVisualizer,
-    config.inlineAiAutocomplete,
-    handleUpdateConfig,
+    navigateToPage,
     onToggleTerminal,
     onToggleExplorer,
     onToggleSplit,

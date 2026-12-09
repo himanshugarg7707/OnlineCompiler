@@ -123,6 +123,8 @@ function getInitialPage() {
       if (hash.startsWith('#room=')) return 'editor';
       if (hash.includes('test-suite')) return 'test-suite';
       if (hash.includes('/sql')) return 'sql';
+      if (hash === '#/pets') return 'pets';
+      if (hash === '#/settings?tab=ai' || hash === '#/settings?tab=ai-chat') return 'settings';
       // If user had settings in hash, clear it on refresh so they don't get trapped in settings
       if (hash.includes('settings')) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -1753,7 +1755,7 @@ function reducer(state, action) {
     case 'NAVIGATE_PAGE': {
       const page = action.payload;
       try {
-        if (page && page !== 'settings') {
+        if (page && page !== 'settings' && page !== 'pets') {
           localStorage.setItem(STORAGE_LAST_PAGE_KEY, page);
         }
       } catch {}
@@ -1875,7 +1877,8 @@ export function AppProvider({ children }) {
     const onHashChange = () => {
       const hash = window.location.hash;
       let page = 'editor';
-      if (hash.includes('settings')) page = 'settings';
+      if (hash === '#/pets') page = 'pets';
+      else if (hash.includes('settings')) page = 'settings';
       else if (hash.includes('test-suite')) page = 'test-suite';
       else if (hash.includes('/sql')) page = 'sql';
       else if (hash.includes('notebooks') || hash.includes('setup')) page = 'notebook-setup';
@@ -2705,7 +2708,7 @@ export function AppProvider({ children }) {
         },
       });
     }
-  }, [state.files, state.activeFileId, state.selectedCode, state.stdin, state.detectedLanguage, showToast]);
+  }, [state.files, state.activeFileId, state.selectedCode, state.stdin, state.detectedLanguage, state.config?.autoGenerateInput, showToast]);
 
   const handleExplainCode = useCallback(async (forcedMode = null) => {
     const activeFile = state.files.find((f) => f.id === state.activeFileId) || state.files[0];
@@ -2805,7 +2808,7 @@ export function AppProvider({ children }) {
 
   const chatRequestPending = useRef(false);
   const handleSendMessage = useCallback(
-    async (userMessage) => {
+    async (userMessage, explanationMode = null) => {
       if (chatRequestPending.current || !String(userMessage || '').trim()) return;
       chatRequestPending.current = true;
       dispatch({
@@ -2821,19 +2824,18 @@ export function AppProvider({ children }) {
           const base = String(f.name || '').split('/').pop();
           return base && userMessage.toLowerCase().includes(base.toLowerCase());
         });
-        const targetFile = mentionedFile || activeFile;
-        const editFile = /\b(edit|modify|update|change|fix|refactor|rewrite|implement|add|remove|delete|write|insert|convert|optimize)\b/i.test(userMessage);
-        const reply = await chatWithAI(
-          userMessage,
-          targetFile?.content || '',
-          targetFile?.language?.name || state.detectedLanguage?.name || 'Python 3',
-          state.output,
-          state.stderr,
-          state.chatMessages,
-          editFile,
-          state.files,
-          targetFile?.name || ''
-        );
+        const targetFile = explanationMode ? activeFile : (mentionedFile || activeFile);
+        const editFile = !explanationMode && /\b(edit|modify|update|change|fix|refactor|rewrite|implement|add|remove|delete|write|insert|convert|optimize)\b/i.test(userMessage);
+        const language = targetFile?.language?.name || state.detectedLanguage?.name || 'Python 3';
+        const content = targetFile?.content || '';
+        let reply;
+        if (explanationMode === 'error') {
+          reply = await explainError(state.lastRunSource || content, state.stderr || state.compileOutput, language);
+        } else if (explanationMode === 'code') {
+          reply = await explainCode(state.selectedCode?.trim() || content, language);
+        } else {
+          reply = await chatWithAI(userMessage, content, language, state.output, state.stderr, state.chatMessages, editFile, state.files, targetFile?.name || '');
+        }
 
         const editProposal =
           editFile && targetFile
@@ -2863,7 +2865,7 @@ export function AppProvider({ children }) {
         dispatch({ type: 'SET_CHAT_TYPING', payload: false });
       }
     },
-    [state.files, state.activeFileId, state.detectedLanguage, state.output, state.stderr, state.chatMessages, state.config?.aiProvider]
+    [state.files, state.activeFileId, state.detectedLanguage, state.output, state.stderr, state.compileOutput, state.selectedCode, state.lastRunSource, state.chatMessages, showToast]
   );
 
   const activeUserRef = useRef(state.activeUser);
@@ -3323,10 +3325,11 @@ export function AppProvider({ children }) {
         showToast(`Error unpacking ZIP: ${err.message}`);
       }
     },
-    navigateToPage: (page) => {
+    navigateToPage: (page, tab) => {
       if (typeof window !== 'undefined') {
         const hashMap = {
-          'settings': '#/settings',
+          'settings': tab ? `#/settings?tab=${encodeURIComponent(tab)}` : '#/settings',
+          'pets': '#/pets',
           'notebook-setup': '#/notebooks',
           'exam': '#/exam',
           'exam-test': '#/exam',
@@ -3342,7 +3345,7 @@ export function AppProvider({ children }) {
         const currentHash = window.location.hash || '';
         const isAlreadyOnPage =
           (page === 'editor' && (!currentHash || currentHash === '#/' || currentHash === '#')) ||
-          (page !== 'editor' && currentHash.startsWith(targetHash));
+          (page !== 'editor' && currentHash === targetHash);
 
         if (!isAlreadyOnPage) {
           window.location.hash = targetHash;

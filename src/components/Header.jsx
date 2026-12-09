@@ -112,6 +112,7 @@ export default function Header() {
     state,
     collabRoomId,
     dispatch,
+    navigateToPage,
     handleRunCode,
     handleStopExecution,
     handleFormatCode,
@@ -330,7 +331,7 @@ export default function Header() {
 
           <button
             className="btn-icon-min"
-            onClick={() => dispatch({ type: 'NAVIGATE_PAGE', payload: 'settings' })}
+            onClick={() => navigateToPage('settings')}
             title="Settings & Hub"
           >
             <span className="material-symbols-outlined text-sm">settings</span>
@@ -903,7 +904,8 @@ export default function Header() {
         {/* Settings Button */}
         <button
           className="btn-icon-top"
-          onClick={() => dispatch({ type: 'NAVIGATE_PAGE', payload: 'settings' })}
+          onClick={() => navigateToPage('settings')}
+          aria-label="Settings"
           title="Settings, Themes & Customization"
           data-icon="settings"
         >

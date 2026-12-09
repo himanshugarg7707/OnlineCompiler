@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { toPlainText } from '../services/aiService';
 import MarkdownWithCopy from './MarkdownWithCopy';
-import { Send, X, User, History, MessageSquarePlus } from 'lucide-react';
+import { Send, X, User, History, MessageSquarePlus, Settings } from 'lucide-react';
 import LuciaChatHistoryPanel from './LuciaChatHistoryPanel';
 import './ChatSidebar.css';
 import LuciaLogo from './LuciaLogo';
@@ -16,7 +16,7 @@ const QUICK_ACTIONS = [
 ];
 
 export default function ChatSidebar() {
-  const { state, dispatch, handleSendMessage, showToast } = useApp();
+  const { state, dispatch, handleSendMessage, showToast, navigateToPage } = useApp();
   const { sidebarOpen, chatMessages, chatTyping, chatHistories, activeChatId } = state;
   const [inputValue, setInputValue] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -116,6 +116,9 @@ export default function ChatSidebar() {
           </button>
           <button className={`btn-icon ${historyOpen ? 'active' : ''}`} onClick={() => setHistoryOpen((open) => !open)} title="Chat history" aria-label="Open Lucia chat history">
             <History size={15} />
+          </button>
+          <button className="btn-icon" onClick={() => navigateToPage('settings', 'ai')} title="AI Assistant settings" aria-label="AI Assistant settings">
+            <Settings size={15} />
           </button>
           <button className="btn-icon" onClick={() => dispatch({ type: 'SET_SIDEBAR', payload: false })} aria-label="Close Lucia chat">
             <X size={16} />

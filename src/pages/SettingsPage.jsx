@@ -46,16 +46,12 @@ import {
   Glasses,
   Ghost,
   BookOpen,
-  Send,
-  BrainCircuit,
+  PawPrint,
   History,
-  MessageSquarePlus,
   Database,
 } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import MemoryLearningLab from '../components/MemoryLearningLab';
-import MarkdownWithCopy from '../components/MarkdownWithCopy';
-import LuciaChatHistoryPanel from '../components/LuciaChatHistoryPanel';
 import {
   getGitHubConfig,
   saveGitHubConfig,
@@ -89,7 +85,6 @@ import {
 } from '../services/importService';
 import { convertJavaFilesToNotebook } from '../services/languageDetector';
 import { testGeminiConnection } from '../services/aiService';
-import { toPlainText } from '../services/aiService';
 import './SettingsPage.css';
 
 
@@ -100,8 +95,8 @@ const SETTINGS_SEARCH_ITEMS = [
   { tab: 'editor', title: 'Font Size & Family', detail: 'Editor typography and tab size', keywords: 'text font code editor' },
   { tab: 'editor', title: 'Minimap & Word Wrap', detail: 'Editor display options', keywords: 'overview wrap lines' },
   { tab: 'themes', title: 'Themes & Colors', detail: 'Choose a theme or custom colors', keywords: 'appearance palette background accent' },
-  { tab: 'ai', title: 'AI & Diagnostics', detail: 'Gemini key and compiler AI actions', keywords: 'provider gemini api key lucia lint errors explanation' },
-  { tab: 'ai-chat', title: 'Customize AI', detail: 'Name, conversation mode, and custom instructions for all AI tools', keywords: 'customize assistant name personality prompt general code' },
+  { tab: 'ai', title: 'AI Assistant', detail: 'Gemini, autocomplete, explanations, and assistant preferences', keywords: 'provider gemini api key lucia copilot lint errors explanation customize assistant name personality prompt general code auto generate input' },
+  { tab: 'pets', title: 'Pets', detail: 'Manage companions, movement, and reactions', keywords: 'pet coding animal pocket snippets wander' },
   { tab: 'security', title: 'Security & Storage', detail: 'File locks, cookies, and storage', keywords: 'privacy password quota backup' },
   { tab: 'git', title: 'Git & GitHub', detail: 'Repository connection and sync', keywords: 'source control remote branch' },
   { tab: 'database', title: 'Database & JDBC', detail: 'Connect local MySQL & install Java JDBC drivers', keywords: 'mysql sqlite postgres jdbc sql database driver jar connect' },
@@ -228,7 +223,7 @@ export default function SettingsPage() {
     handleDownloadWorkspace,
     handleImportZip,
     handleUpdateConfig,
-    handleSendMessage,
+    navigateToPage,
     handleCodeChange,
     handleAddFile,
     handleImportFiles,
@@ -258,22 +253,25 @@ export default function SettingsPage() {
   const [settingsSearch, setSettingsSearch] = useState('');
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [geminiConnectionStatus, setGeminiConnectionStatus] = useState('');
-  const [compilerChatDraft, setCompilerChatDraft] = useState('');
-  const [aiHistoryOpen, setAiHistoryOpen] = useState(false);
-  const compilerChatEndRef = useRef(null);
   const [localConfig, setLocalConfig] = useState(config);
   const [storageInfo, setStorageInfo] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const matchingSettings = useMemo(() => {
     const query = settingsSearch.trim().toLowerCase();
     if (!query) return [];
-    return SETTINGS_SEARCH_ITEMS.filter((item) =>
-      `${item.title} ${item.detail} ${item.keywords}`.toLowerCase().includes(query)
-    );
+    const terms = query.split(/\s+/);
+    return SETTINGS_SEARCH_ITEMS.filter((item) => {
+      const searchable = `${item.title} ${item.detail} ${item.keywords}`.toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
   }, [settingsSearch]);
   useEffect(() => {
-    if (activeTab === 'ai-chat') compilerChatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeTab, state.chatMessages, state.chatTyping]);
+    const onHashChange = () => {
+      if (window.location.hash.startsWith('#/settings?tab=ai')) setActiveTab('ai');
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   // Git & GitHub Remote State
   const [gitConfig, setGitConfig] = useState(() => getGitHubConfig());
@@ -604,7 +602,7 @@ export default function SettingsPage() {
     // Lucia show a useful missing-key error instead of silently switching to heuristics.
     if (key === 'geminiApiKey' && value.trim()) updated.aiProvider = 'gemini';
     setLocalConfig(updated);
-    handleUpdateConfig(updated);
+    handleUpdateConfig(key === 'geminiApiKey' && value.trim() ? { [key]: value, aiProvider: 'gemini' } : { [key]: value });
 
     if (key === 'theme') {
       if (value !== 'custom') {
@@ -632,14 +630,6 @@ export default function SettingsPage() {
       setGeminiConnectionStatus(error.message || 'Could not connect to Gemini.');
       showToast(error.message || 'Could not connect to Gemini.');
     }
-  };
-
-  const handleCompilerChatSubmit = (event) => {
-    event.preventDefault();
-    const message = compilerChatDraft.trim();
-    if (!message || state.chatTyping) return;
-    setCompilerChatDraft('');
-    handleSendMessage(message);
   };
 
   const handleLiveColorChange = (key, value) => {
@@ -981,9 +971,7 @@ export default function SettingsPage() {
     }
   };
 
-  const handleReturnToEditor = () => {
-    dispatch({ type: 'NAVIGATE_PAGE', payload: 'editor' });
-  };
+  const handleReturnToEditor = () => navigateToPage('editor');
 
   return (
     <div className="settings-page-wrapper">
@@ -1001,7 +989,7 @@ export default function SettingsPage() {
           <div className="settings-breadcrumbs">
             <span className="crumb-root">Workspace</span>
             <span className="crumb-sep">/</span>
-            <span className="crumb-current">Settings & Export Hub</span>
+            <span className="crumb-current">Settings</span>
           </div>
         </div>
 
@@ -1046,6 +1034,10 @@ export default function SettingsPage() {
                   className={`settings-search-result ${activeTab === item.tab ? 'active' : ''}`}
                   key={item.title}
                   onClick={() => {
+                    if (item.tab === 'pets') {
+                      navigateToPage('pets');
+                      return;
+                    }
                     setActiveTab(item.tab);
                     setSettingsSearch('');
                     if (item.tab === 'history') refreshSnapshots();
@@ -1057,7 +1049,25 @@ export default function SettingsPage() {
               ))}
             </div>
           ) : (
-          <>
+          <nav className="settings-nav-list" aria-label="Settings sections">
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'ai' ? 'active' : ''}`}
+            onClick={() => setActiveTab('ai')}
+          >
+            <Bot size={16} className="nav-icon" />
+            <div className="nav-text">
+              <span className="nav-title">AI Assistant</span>
+              <span className="nav-sub">Provider, autocomplete, and preferences</span>
+            </div>
+          </button>
+          <button type="button" className="settings-nav-item" onClick={() => navigateToPage('pets')}>
+            <PawPrint size={16} className="nav-icon" />
+            <div className="nav-text">
+              <span className="nav-title">Pets</span>
+              <span className="nav-sub">Companions and movement</span>
+            </div>
+          </button>
           <div className="sidebar-group-title">PROJECT & WORKSPACE</div>
           <button
             className={`settings-nav-item ${activeTab === 'import' ? 'active' : ''}`}
@@ -1128,28 +1138,6 @@ export default function SettingsPage() {
           </button>
 
           <button
-            className={`settings-nav-item ${activeTab === 'ai' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ai')}
-          >
-            <Bot size={16} className="nav-icon" />
-            <div className="nav-text">
-              <span className="nav-title">AI & Diagnostics</span>
-              <span className="nav-sub">Real-time linting & hover tags</span>
-            </div>
-          </button>
-
-          <button
-            className={`settings-nav-item ${activeTab === 'ai-chat' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ai-chat')}
-          >
-            <BrainCircuit size={16} className="nav-icon" />
-            <div className="nav-text">
-              <span className="nav-title">Customize AI</span>
-              <span className="nav-sub">Chat about code and programming</span>
-            </div>
-          </button>
-
-          <button
             className={`settings-nav-item ${activeTab === 'security' ? 'active' : ''}`}
             onClick={() => setActiveTab('security')}
           >
@@ -1215,12 +1203,12 @@ export default function SettingsPage() {
               <span className="nav-pill">OFF</span>
             )}
           </button>
-          </>
+          </nav>
           )}
         </aside>
 
         {/* Right Tab Content View */}
-        <main className="settings-main-panel">
+        <main className="settings-main-panel" key={activeTab}>
           {/* TAB: IMPORT FILES & FOLDERS */}
           {activeTab === 'import' && (
             <div className="settings-section animate-fade-in">
@@ -2658,114 +2646,6 @@ export default function SettingsPage() {
 
                 <div className="form-row">
                   <div className="form-label-col">
-                    <span className="setting-title">Inline AI Autocomplete (Copilot Ghost Text)</span>
-                    <span className="setting-desc">Predictive gray text suggestions as you code. Press Tab to accept.</span>
-                  </div>
-                  <div className="form-input-col">
-                    <button
-                      type="button"
-                      aria-label="Inline AI Autocomplete"
-                      aria-pressed={localConfig.inlineAiAutocomplete !== false}
-                      className={`btn-toggle-switch ${localConfig.inlineAiAutocomplete !== false ? 'on' : 'off'}`}
-                      onClick={() => handleConfigChange('inlineAiAutocomplete', localConfig.inlineAiAutocomplete === false)}
-                    >
-                      <span className="switch-thumb" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-label-col">
-                    <span className="setting-title">🐾 Coding Pet Companion</span>
-                    <span className="setting-desc">A draggable companion that wanders nearby. Tap to interact, or double tap to open saved code snippets.</span>
-                  </div>
-                  <div className="form-input-col">
-                    <button
-                      type="button"
-                      aria-label="Coding Pet Companion"
-                      aria-pressed={localConfig.codingPet?.enabled !== false}
-                      className={`btn-toggle-switch ${localConfig.codingPet?.enabled !== false ? 'on' : 'off'}`}
-                      onClick={() =>
-                        handleConfigChange('codingPet', {
-                          ...(localConfig.codingPet || { petType: 'cat', name: 'Byte' }),
-                          enabled: localConfig.codingPet?.enabled === false,
-                        })
-                      }
-                    >
-                      <span className="switch-thumb" />
-                    </button>
-                  </div>
-                </div>
-
-                {localConfig.codingPet?.enabled !== false && (
-                  <>
-                    <div className="form-row">
-                      <div className="form-label-col">
-                        <span className="setting-title">Pet Companion Character</span>
-                        <span className="setting-desc">Choose your companion</span>
-                      </div>
-                      <div className="form-input-col" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                        {[
-                          { id: 'cat', label: 'Cat' },
-                          { id: 'fox', label: 'Fox' },
-                          { id: 'dog', label: 'Shiba Inu' },
-                          { id: 'duck', label: 'Duck' },
-                          { id: 'bot', label: 'Desktop Bot' },
-                        ].map((pet) => (
-                          <button
-                            key={pet.id}
-                            type="button"
-                            className="btn-theme-badge"
-                            style={{
-                              background:
-                                (localConfig.codingPet?.petType || 'cat') === pet.id
-                                  ? 'rgba(77, 142, 255, 0.3)'
-                                  : undefined,
-                              borderColor:
-                                (localConfig.codingPet?.petType || 'cat') === pet.id
-                                  ? '#adc6ff'
-                                  : undefined,
-                            }}
-                            onClick={() =>
-                              handleConfigChange('codingPet', {
-                                ...(localConfig.codingPet || { enabled: true, name: 'Byte' }),
-                                petType: pet.id,
-                              })
-                            }
-                          >
-                            {pet.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="form-row">
-                      <div className="form-label-col">
-                        <span className="setting-title">Pet Name</span>
-                        <span className="setting-desc">Displayed in your pet's snippet pocket</span>
-                      </div>
-                      <div className="form-input-col">
-                        <input
-                          type="text"
-                          className="settings-input"
-                          maxLength={18}
-                          value={localConfig.codingPet?.name ?? 'Byte'}
-                          onChange={(e) =>
-                            handleConfigChange('codingPet', {
-                              ...(localConfig.codingPet || { enabled: true, petType: 'cat' }),
-                              name: e.target.value,
-                            })
-                          }
-                          placeholder="Byte"
-                          style={{ maxWidth: '180px' }}
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                <div className="form-row">
-                  <div className="form-label-col">
                     <span className="setting-title">Minimap</span>
                     <span className="setting-desc">Display code overview on the right side</span>
                   </div>
@@ -2872,20 +2752,32 @@ export default function SettingsPage() {
             </div>
           )}
 
-          {/* TAB 5: AI & DIAGNOSTICS */}
+          {/* AI Assistant */}
           {activeTab === 'ai' && (
-            <div className="settings-section animate-fade-in">
+            <div className="settings-section settings-ai-section animate-fade-in">
               <div className="section-hero">
                 <div className="hero-icon-box bot-box">
                   <Bot size={28} className="hero-icon" />
                 </div>
                 <div>
-                  <h2>AI Code Intelligence & Real-time Diagnostics</h2>
-                  <p>Configure automated syntax error squiggles, heuristic file concept tags, and AI dry-run models.</p>
+                  <h2>AI Assistant</h2>
+                  <p>Manage your provider, coding assistance, and response preferences.</p>
                 </div>
               </div>
 
+              <button
+                type="button"
+                className="btn-done-primary settings-open-assistant"
+                onClick={() => {
+                  dispatch({ type: 'SET_SIDEBAR', payload: true });
+                  navigateToPage('editor');
+                }}
+              >
+                Open assistant chat <ArrowRight size={14} />
+              </button>
+
               <div className="settings-form-group">
+                <h3>Connection</h3>
                 <div className="form-row">
                   <div className="form-label-col">
                     <span className="setting-title">AI Provider</span>
@@ -2893,12 +2785,13 @@ export default function SettingsPage() {
                   </div>
                   <div className="form-input-col">
                     <select
+                      aria-label="AI Provider"
                       value={localConfig.aiProvider || 'gemini'}
                       onChange={(e) => handleConfigChange('aiProvider', e.target.value)}
                       className="settings-select"
                     >
-                      <option value="gemini">Lucia AI (Gemini Flash with High-Demand Auto-Failover)</option>
-                      <option value="mock">Built-in Lucia (offline / no API key)</option>
+                      <option value="gemini">Lucia with Gemini</option>
+                      <option value="mock">Built-in assistant</option>
                     </select>
                   </div>
                 </div>
@@ -2942,6 +2835,46 @@ export default function SettingsPage() {
                   <div className="lucia-connection-message" role="status">{geminiConnectionStatus}</div>
                 )}
 
+              </div>
+
+              <div className="settings-form-group">
+                <h3>Coding assistance</h3>
+                <div className="form-row">
+                  <div className="form-label-col">
+                    <span className="setting-title">Inline AI autocomplete</span>
+                    <span className="setting-desc">Show inline suggestions while typing. Press Tab to accept.</span>
+                  </div>
+                  <div className="form-input-col">
+                    <button
+                      type="button"
+                      aria-label="Inline AI Autocomplete"
+                      aria-pressed={localConfig.inlineAiAutocomplete !== false}
+                      className={`btn-toggle-switch ${localConfig.inlineAiAutocomplete !== false ? 'on' : 'off'}`}
+                      onClick={() => handleConfigChange('inlineAiAutocomplete', localConfig.inlineAiAutocomplete === false)}
+                    >
+                      <span className="switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <div className="form-label-col">
+                    <span className="setting-title">Automatically generate run input</span>
+                    <span className="setting-desc">Generate input when running a program that reads stdin and has no input provided.</span>
+                  </div>
+                  <div className="form-input-col">
+                    <button
+                      type="button"
+                      aria-label="Automatically generate run input"
+                      aria-pressed={localConfig.autoGenerateInput !== false}
+                      className={`btn-toggle-switch ${localConfig.autoGenerateInput !== false ? 'on' : 'off'}`}
+                      onClick={() => handleConfigChange('autoGenerateInput', localConfig.autoGenerateInput === false)}
+                    >
+                      <span className="switch-thumb" />
+                    </button>
+                  </div>
+                </div>
+
                 <div className="form-row">
                   <div className="form-label-col">
                     <span className="setting-title">Lucia Response Style</span>
@@ -2967,6 +2900,7 @@ export default function SettingsPage() {
                   </div>
                   <div className="form-input-col">
                     <select
+                      aria-label="AI explanation style"
                       value={localConfig.explanationStyle || 'execution_trace'}
                       onChange={(e) => handleConfigChange('explanationStyle', e.target.value)}
                       className="settings-select"
@@ -2978,65 +2912,40 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <div className="form-label-col">
-                    <span className="setting-title">Real-Time Monaco Error Squiggles</span>
-                    <span className="setting-desc">Draws red wavy underlines & gutter indicators while typing</span>
-                  </div>
-                  <div className="form-input-col">
-                    <span className="status-badge-active">Always Active ⚡</span>
-                  </div>
-                </div>
+              </div>
 
+              <div className="settings-form-group">
+                <h3>Personalization</h3>
                 <div className="form-row">
-                  <div className="form-label-col">
-                    <span className="setting-title">AI File Hover Glance Tags</span>
-                    <span className="setting-desc">Detects concepts (OOP, Recursion, DP) and reveals hover cards</span>
-                  </div>
-                  <div className="form-input-col">
-                    <span className="status-badge-active">Always Active ⚡</span>
-                  </div>
+                  <div className="form-label-col"><span className="setting-title">Assistant name</span><span className="setting-desc">Choose the name shown in Lucia chat.</span></div>
+                  <div className="form-input-col"><input className="settings-text-input" maxLength={40} aria-label="Assistant name" value={localConfig.aiAssistantName || 'Lucia'} onChange={(e) => handleConfigChange('aiAssistantName', e.target.value)} placeholder="Lucia" /></div>
                 </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Conversation mode</span><span className="setting-desc">Set the default focus for all AI actions.</span></div>
+                  <div className="form-input-col"><select className="settings-select" aria-label="Conversation mode" value={localConfig.aiConversationMode || 'code'} onChange={(e) => handleConfigChange('aiConversationMode', e.target.value)}><option value="code">Code focused</option><option value="general">General conversation</option></select></div>
+                </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Tone</span><span className="setting-desc">Choose how the assistant speaks.</span></div>
+                  <div className="form-input-col"><select className="settings-select" aria-label="Tone" value={localConfig.aiTone || 'friendly'} onChange={(e) => handleConfigChange('aiTone', e.target.value)}><option value="friendly">Friendly</option><option value="professional">Professional</option><option value="direct">Direct</option></select></div>
+                </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Answer detail</span><span className="setting-desc">Set the usual depth of AI answers.</span></div>
+                  <div className="form-input-col"><select className="settings-select" aria-label="Answer detail" value={localConfig.aiDetailLevel || 'balanced'} onChange={(e) => handleConfigChange('aiDetailLevel', e.target.value)}><option value="concise">Concise</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></div>
+                </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Teaching level</span><span className="setting-desc">Choose the assumed programming experience.</span></div>
+                  <div className="form-input-col"><select className="settings-select" aria-label="Teaching level" value={localConfig.aiTeachingLevel || 'adaptive'} onChange={(e) => handleConfigChange('aiTeachingLevel', e.target.value)}><option value="adaptive">Adapt to the question</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></div>
+                </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Response format</span><span className="setting-desc">Choose Markdown formatting or plain text.</span></div>
+                  <div className="form-input-col"><select className="settings-select" aria-label="Response format" value={localConfig.aiResponseFormat || 'markdown'} onChange={(e) => handleConfigChange('aiResponseFormat', e.target.value)}><option value="markdown">Markdown</option><option value="plain">Plain text</option></select></div>
+                </div>
+                <div className="form-row">
+                  <div className="form-label-col"><span className="setting-title">Custom instructions</span><span className="setting-desc">Preferences followed by AI responses. Maximum 1,200 characters.</span></div>
+                  <div className="form-input-col"><textarea className="settings-text-input" maxLength={1200} rows={6} aria-label="Custom instructions" value={localConfig.aiCustomInstructions || ''} onChange={(e) => handleConfigChange('aiCustomInstructions', e.target.value)} placeholder="For example: explain concepts for a beginner, use Java examples, and keep answers concise." /><small>{(localConfig.aiCustomInstructions || '').length}/1200</small></div>
+                </div>
+                <div className="lucia-connection-message">These preferences are saved automatically and used by AI-powered chat, explanations, error help, input generation, and hints.</div>
               </div>
-            </div>
-          )}
-
-          {/* AI customization */}
-          {activeTab === 'ai-chat' && (
-            <div className="settings-section animate-fade-in">
-              <div className="section-hero">
-                <div className="hero-icon-box bot-box"><BrainCircuit size={28} className="hero-icon" /></div>
-                <div><h2>Customize AI</h2><p>Personalize the assistant used across chat, code help, debugging, and hints.</p></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Assistant name</span><span className="setting-desc">Choose the name shown in Lucia chat.</span></div>
-                <div className="form-input-col"><input className="settings-text-input" maxLength={40} value={localConfig.aiAssistantName || 'Lucia'} onChange={(e) => handleConfigChange('aiAssistantName', e.target.value)} placeholder="Lucia" /></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Conversation mode</span><span className="setting-desc">Set the default focus for all AI actions.</span></div>
-                <div className="form-input-col"><select className="settings-select" value={localConfig.aiConversationMode || 'code'} onChange={(e) => handleConfigChange('aiConversationMode', e.target.value)}><option value="code">Code focused</option><option value="general">General conversation</option></select></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Tone</span><span className="setting-desc">Choose how the assistant speaks.</span></div>
-                <div className="form-input-col"><select className="settings-select" value={localConfig.aiTone || 'friendly'} onChange={(e) => handleConfigChange('aiTone', e.target.value)}><option value="friendly">Friendly</option><option value="professional">Professional</option><option value="direct">Direct</option></select></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Answer detail</span><span className="setting-desc">Set the usual depth of AI answers.</span></div>
-                <div className="form-input-col"><select className="settings-select" value={localConfig.aiDetailLevel || 'balanced'} onChange={(e) => handleConfigChange('aiDetailLevel', e.target.value)}><option value="concise">Concise</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Teaching level</span><span className="setting-desc">Choose the assumed programming experience.</span></div>
-                <div className="form-input-col"><select className="settings-select" value={localConfig.aiTeachingLevel || 'adaptive'} onChange={(e) => handleConfigChange('aiTeachingLevel', e.target.value)}><option value="adaptive">Adapt to the question</option><option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Response format</span><span className="setting-desc">Choose Markdown formatting or plain text.</span></div>
-                <div className="form-input-col"><select className="settings-select" value={localConfig.aiResponseFormat || 'markdown'} onChange={(e) => handleConfigChange('aiResponseFormat', e.target.value)}><option value="markdown">Markdown</option><option value="plain">Plain text</option></select></div>
-              </div>
-              <div className="form-row">
-                <div className="form-label-col"><span className="setting-title">Custom instructions</span><span className="setting-desc">Preferences followed by AI responses. Maximum 1,200 characters.</span></div>
-                <div className="form-input-col"><textarea className="settings-text-input" maxLength={1200} rows={6} value={localConfig.aiCustomInstructions || ''} onChange={(e) => handleConfigChange('aiCustomInstructions', e.target.value)} placeholder="For example: explain concepts for a beginner, use Java examples, and keep answers concise." /><small>{(localConfig.aiCustomInstructions || '').length}/1200</small></div>
-              </div>
-              <div className="lucia-connection-message">These preferences are saved automatically and used by AI-powered chat, explanations, error help, input generation, and hints.</div>
             </div>
           )}
 

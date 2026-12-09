@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useEffectEvent } from 'react';
 import { useApp } from '../context/AppContext';
-import { Sparkles, Plus, Copy, Trash2, Code2, X, Check, CornerDownLeft, Heart } from 'lucide-react';
+import { Sparkles, Plus, Copy, Trash2, Code2, X, Check, CornerDownLeft, Heart, Play, Terminal } from 'lucide-react';
+import PetArt from './PetArt';
+import { createPetId, getPetName, getPetPreferences, PET_TYPES, petPositionKey } from '../services/petPreferences';
 import './CodingPet.css';
 
 const SNIPPETS_STORAGE_KEY = 'fullcode_pet_snippets_v1';
-const PET_POS_STORAGE_KEY = 'fullcode_pet_pos_v1';
 
 const DEFAULT_PET_SNIPPETS = [
   {
@@ -21,20 +22,12 @@ const DEFAULT_PET_SNIPPETS = [
   },
 ];
 
-const PET_META = {
-  cat: { label: 'Shorthair Cat' },
-  fox: { label: 'Red Fox' },
-  dog: { label: 'Shiba Inu' },
-  duck: { label: 'Mallard Duck' },
-  bot: { label: 'Desktop Bot' },
-};
-
 const TYPING_ACTIONS = ['paw-tap', 'tail-swish', 'head-tilt', 'ear-perk'];
 
 const CLICK_REACTIONS = [
   { anim: 'pounce', text: 'Good to see you.' },
   { anim: 'stretch', text: 'I am here.' },
-  { anim: 'nod', text: 'Double tap for snippets.' },
+  { anim: 'nod', text: 'Double-click to open my pocket.' },
   { anim: 'shake', text: 'Taking a closer look.' },
   { anim: 'perk', text: 'Ready when you are.' },
 ];
@@ -53,16 +46,16 @@ function loadPetSnippets() {
 function clampPos(x, y) {
   if (typeof window === 'undefined') return { x: 20, y: 20 };
   const maxX = Math.max(12, window.innerWidth - 100);
-  const maxY = Math.max(12, window.innerHeight - 116);
+  const maxY = Math.max(66, window.innerHeight - 116);
   return {
     x: Math.min(Math.max(12, x), maxX),
-    y: Math.min(Math.max(12, y), maxY),
+    y: Math.min(Math.max(66, y), maxY),
   };
 }
 
-function loadInitialPos() {
+function loadInitialPos(id, index) {
   try {
-    const raw = localStorage.getItem(PET_POS_STORAGE_KEY);
+    const raw = localStorage.getItem(petPositionKey(id));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (typeof parsed?.x === 'number' && typeof parsed?.y === 'number') {
@@ -71,464 +64,262 @@ function loadInitialPos() {
     }
   } catch {}
   if (typeof window !== 'undefined') {
-    return clampPos(window.innerWidth - 112, window.innerHeight - 124);
+    const columns = Math.max(1, Math.floor((window.innerWidth - 25) / 90));
+    return clampPos(window.innerWidth - 112 - (index % columns) * 90, window.innerHeight - 124 - Math.floor(index / columns) * 86);
   }
   return { x: 800, y: 500 };
 }
 
-function PetSvg({ petType }) {
-  if (petType === 'fox') {
-    return (
-      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
-        <defs>
-          <linearGradient id="foxFur" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#ea580c" />
-            <stop offset="65%" stopColor="#c2410c" />
-            <stop offset="100%" stopColor="#9a3412" />
-          </linearGradient>
-          <linearGradient id="foxCream" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fff7ed" />
-            <stop offset="100%" stopColor="#fed7aa" />
-          </linearGradient>
-        </defs>
-        {/* Ground shadow */}
-        <ellipse cx="38" cy="73" rx="22" ry="3.5" fill="rgba(0,0,0,0.38)" />
-        {/* Fluffy curved tail */}
-        <g className="pet-tail">
-          <path d="M46 62 C64 60, 74 44, 66 32 C60 36, 56 47, 45 55 Z" fill="url(#foxFur)" />
-          <path d="M66 32 C70 37, 70 43, 64 46 C61 42, 62 36, 66 32 Z" fill="url(#foxCream)" />
-        </g>
-        <g className="pet-body">
-          {/* Hind haunch & seated torso */}
-          <ellipse cx="40" cy="57" rx="14" ry="13" fill="url(#foxFur)" />
-          <path d="M27 42 C25 56, 27 68, 36 69 L42 69 C45 58, 44 45, 38 39 Z" fill="url(#foxFur)" />
-          {/* Cream chest */}
-          <path d="M30 41 C28 50, 29 59, 34 62 C38 59, 39 50, 36 41 Z" fill="url(#foxCream)" />
-          {/* Front legs & dark paws */}
-          <rect x="29" y="54" width="4.5" height="16" rx="2.2" fill="#c2410c" className="pet-leg-left" />
-          <rect x="36" y="54" width="4.5" height="16" rx="2.2" fill="#c2410c" className="pet-leg-right" />
-          <ellipse cx="31.2" cy="70.5" rx="3" ry="1.8" fill="#1c1917" />
-          <ellipse cx="38.2" cy="70.5" rx="3" ry="1.8" fill="#1c1917" />
-          {/* Head */}
-          <g className="pet-head">
-            <polygon points="22,25 18,9 30,19" fill="#9a3412" className="pet-ear-left" />
-            <polygon points="21,22 19,12 27,19" fill="#292524" className="pet-ear-left" />
-            <polygon points="44,25 48,9 36,19" fill="#9a3412" className="pet-ear-right" />
-            <polygon points="45,22 47,12 39,19" fill="#292524" className="pet-ear-right" />
-            <ellipse cx="33" cy="29" rx="13.5" ry="11.5" fill="url(#foxFur)" />
-            {/* Cheek fur & muzzle */}
-            <path d="M20 31 Q26 40 33 40 Q40 40 46 31 Q39 34 33 34 Q27 34 20 31 Z" fill="url(#foxCream)" />
-            <path d="M29 33 Q33 39 37 33 Z" fill="url(#foxCream)" />
-            {/* Eyes */}
-            <ellipse cx="27.5" cy="27.5" rx="2.2" ry="2.5" fill="#1c1917" />
-            <ellipse cx="38.5" cy="27.5" rx="2.2" ry="2.5" fill="#1c1917" />
-            <circle cx="28.1" cy="26.7" r="0.8" fill="#ffffff" />
-            <circle cx="39.1" cy="26.7" r="0.8" fill="#ffffff" />
-            {/* Nose */}
-            <ellipse cx="33" cy="34.5" rx="2.2" ry="1.6" fill="#0c0a09" />
-          </g>
-        </g>
-      </svg>
-    );
-  }
+export default function CodingPet() {
+  const { state } = useApp();
+  const preferences = getPetPreferences(state.config?.codingPet);
+  const [snippets, setSnippets] = useState(loadPetSnippets);
+  const [openPetId, setOpenPetId] = useState(null);
+  const visiblePets = preferences.pets.filter((pet) => pet.visible);
 
-  if (petType === 'dog') {
-    return (
-      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
-        <defs>
-          <linearGradient id="shibaFur" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#f59e0b" />
-            <stop offset="70%" stopColor="#d97706" />
-            <stop offset="100%" stopColor="#b45309" />
-          </linearGradient>
-          <linearGradient id="shibaCream" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fffbeb" />
-            <stop offset="100%" stopColor="#fde68a" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="38" cy="73" rx="22" ry="3.5" fill="rgba(0,0,0,0.38)" />
-        {/* Curled Shiba tail */}
-        <g className="pet-tail">
-          <path d="M49 58 C62 56, 66 41, 56 38 C50 37, 48 45, 53 48" stroke="#d97706" strokeWidth="7" fill="none" strokeLinecap="round" />
-          <path d="M55 39 C51 40, 50 45, 53 47" stroke="#fef3c7" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-        </g>
-        <g className="pet-body">
-          <ellipse cx="41" cy="57" rx="14" ry="12.5" fill="url(#shibaFur)" />
-          <path d="M26 42 C24 56, 26 68, 36 69 L44 69 C46 57, 44 45, 38 39 Z" fill="url(#shibaFur)" />
-          <path d="M29 41 C27 51, 28 60, 34 63 C38 60, 39 50, 36 41 Z" fill="url(#shibaCream)" />
-          <rect x="28.5" y="54" width="5" height="16" rx="2.5" fill="#d97706" className="pet-leg-left" />
-          <rect x="36" y="54" width="5" height="16" rx="2.5" fill="#d97706" className="pet-leg-right" />
-          <ellipse cx="31" cy="70.5" rx="3.2" ry="2" fill="#fef3c7" />
-          <ellipse cx="38.5" cy="70.5" rx="3.2" ry="2" fill="#fef3c7" />
-          {/* Collar */}
-          <path d="M26 40 Q34 44 42 40" stroke="#ef4444" strokeWidth="3" fill="none" strokeLinecap="round" />
-          <circle cx="34" cy="43" r="2.2" fill="#fbbf24" />
-          <g className="pet-head">
-            <polygon points="21,23 19,10 29,18" fill="#b45309" className="pet-ear-left" />
-            <polygon points="22,21 21,13 27,18" fill="#fde68a" className="pet-ear-left" />
-            <polygon points="45,23 47,10 37,18" fill="#b45309" className="pet-ear-right" />
-            <polygon points="44,21 45,13 39,18" fill="#fde68a" className="pet-ear-right" />
-            <ellipse cx="33" cy="28" rx="14" ry="12" fill="url(#shibaFur)" />
-            <path d="M21 31 Q27 40 33 40 Q39 40 45 31 Q39 33 33 33 Q27 33 21 31 Z" fill="url(#shibaCream)" />
-            <ellipse cx="33" cy="34" rx="5.5" ry="4.5" fill="url(#shibaCream)" />
-            <circle cx="27.5" cy="26" r="2.2" fill="#1c1917" />
-            <circle cx="38.5" cy="26" r="2.2" fill="#1c1917" />
-            <circle cx="28.2" cy="25.2" r="0.75" fill="#ffffff" />
-            <circle cx="39.2" cy="25.2" r="0.75" fill="#ffffff" />
-            <ellipse cx="33" cy="32.5" rx="2.4" ry="1.7" fill="#1c1917" />
-            <path d="M30.5 35.5 Q33 37.5 35.5 35.5" stroke="#1c1917" strokeWidth="1.2" fill="none" strokeLinecap="round" />
-          </g>
-        </g>
-      </svg>
-    );
-  }
+  useEffect(() => {
+    if (state.incognitoMode) return;
+    try {
+      localStorage.setItem(SNIPPETS_STORAGE_KEY, JSON.stringify(snippets));
+    } catch {}
+  }, [snippets, state.incognitoMode]);
 
-  if (petType === 'duck') {
-    return (
-      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
-        <defs>
-          <linearGradient id="mallardHead" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#10b981" />
-            <stop offset="100%" stopColor="#065f46" />
-          </linearGradient>
-          <linearGradient id="mallardBody" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#94a3b8" />
-            <stop offset="100%" stopColor="#475569" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="40" cy="73" rx="20" ry="3.5" fill="rgba(0,0,0,0.38)" />
-        {/* Legs */}
-        <g className="pet-leg-left">
-          <line x1="34" y1="59" x2="33" y2="70" stroke="#ea580c" strokeWidth="2.8" strokeLinecap="round" />
-          <path d="M28 71 L35 71 L32 69 Z" fill="#ea580c" />
-        </g>
-        <g className="pet-leg-right">
-          <line x1="44" y1="59" x2="45" y2="70" stroke="#ea580c" strokeWidth="2.8" strokeLinecap="round" />
-          <path d="M40 71 L47 71 L44 69 Z" fill="#ea580c" />
-        </g>
-        <g className="pet-body">
-          {/* Tail feathers */}
-          <path d="M52 50 L66 43 L60 54 Z" fill="#334155" className="pet-tail" />
-          {/* Body */}
-          <ellipse cx="41" cy="51" rx="17" ry="12" fill="url(#mallardBody)" />
-          {/* Chestnut breast */}
-          <path d="M25 46 C24 55, 29 61, 36 62 C38 55, 37 46, 31 43 Z" fill="#7c2d12" />
-          {/* Wing */}
-          <ellipse cx="44" cy="51" rx="11" ry="6.5" fill="#64748b" className="pet-tail" />
-          <path d="M40 51 L51 50" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
-          {/* Neck + White collar */}
-          <rect x="26" y="31" width="10" height="12" rx="5" fill="url(#mallardHead)" />
-          <path d="M26 40 Q31 42.5 36 40" stroke="#f8fafc" strokeWidth="2.2" fill="none" />
-          {/* Head & Bill */}
-          <g className="pet-head">
-            <circle cx="30" cy="25" r="9.5" fill="url(#mallardHead)" />
-            <path d="M21 24 Q11 25 12 28.5 Q16 30.5 22 28 Z" fill="#eab308" />
-            <circle cx="27.5" cy="23.5" r="2" fill="#0f172a" />
-            <circle cx="28" cy="22.8" r="0.7" fill="#ffffff" />
-          </g>
-        </g>
-      </svg>
-    );
-  }
+  if (!preferences.enabled) return null;
 
-  if (petType === 'bot') {
-    return (
-      <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
-        <defs>
-          <linearGradient id="botMetal" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#64748b" />
-            <stop offset="50%" stopColor="#334155" />
-            <stop offset="100%" stopColor="#1e293b" />
-          </linearGradient>
-        </defs>
-        <ellipse cx="40" cy="73" rx="19" ry="3.5" fill="rgba(0,0,0,0.38)" />
-        <g className="pet-body">
-          {/* Legs */}
-          <rect x="30" y="60" width="6" height="10" rx="2.5" fill="#475569" className="pet-leg-left" />
-          <rect x="44" y="60" width="6" height="10" rx="2.5" fill="#475569" className="pet-leg-right" />
-          <rect x="28" y="68" width="10" height="4" rx="2" fill="#1e293b" />
-          <rect x="42" y="68" width="10" height="4" rx="2" fill="#1e293b" />
-          {/* Arms */}
-          <rect x="19" y="42" width="6" height="14" rx="3" fill="#475569" className="pet-ear-left" />
-          <rect x="55" y="42" width="6" height="14" rx="3" fill="#475569" className="pet-ear-right" />
-          {/* Torso */}
-          <rect x="26" y="40" width="28" height="22" rx="7" fill="url(#botMetal)" stroke="#94a3b8" strokeWidth="1.2" />
-          <circle cx="40" cy="51" r="4.5" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
-          <circle cx="40" cy="51" r="2" fill="#38bdf8" className="pet-tail" />
-          {/* Head */}
-          <g className="pet-head">
-            <line x1="40" y1="10" x2="40" y2="17" stroke="#94a3b8" strokeWidth="2.2" strokeLinecap="round" />
-            <circle cx="40" cy="9" r="3" fill="#38bdf8" className="pet-tail" />
-            <rect x="23" y="17" width="34" height="22" rx="8" fill="url(#botMetal)" stroke="#94a3b8" strokeWidth="1.2" />
-            <rect x="27" y="22" width="26" height="12" rx="4.5" fill="#090d16" />
-            <ellipse cx="34" cy="28" rx="2.6" ry="3" fill="#38bdf8" />
-            <ellipse cx="46" cy="28" rx="2.6" ry="3" fill="#38bdf8" />
-            <circle cx="34.8" cy="27" r="0.9" fill="#e0f2fe" />
-            <circle cx="46.8" cy="27" r="0.9" fill="#e0f2fe" />
-          </g>
-        </g>
-      </svg>
-    );
-  }
-
-  // Default: Realistic Shorthair Cat (sitting full-body silhouette)
-  return (
-    <svg className="pet-svg" viewBox="0 0 80 80" width="68" height="68" aria-hidden="true">
-      <defs>
-        <linearGradient id="catCoat" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#475569" />
-          <stop offset="55%" stopColor="#334155" />
-          <stop offset="100%" stopColor="#1e293b" />
-        </linearGradient>
-        <linearGradient id="catChest" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f1f5f9" />
-          <stop offset="100%" stopColor="#cbd5e1" />
-        </linearGradient>
-      </defs>
-      {/* Ground shadow */}
-      <ellipse cx="38" cy="73" rx="21" ry="3.5" fill="rgba(0,0,0,0.4)" />
-      {/* Articulated curved tail */}
-      <g className="pet-tail">
-        <path d="M48 63 C63 62, 69 49, 63 38 C60 33, 55 35, 57 41" stroke="#334155" strokeWidth="5.5" fill="none" strokeLinecap="round" />
-        <path d="M57 40 C56 37, 59 35, 61 37" stroke="#f1f5f9" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-      </g>
-      <g className="pet-body">
-        {/* Seated body & haunch */}
-        <ellipse cx="42" cy="57" rx="13.5" ry="13" fill="url(#catCoat)" />
-        <path d="M27 42 C25 55, 27 68, 36 69 L44 69 C45 57, 43 44, 38 39 Z" fill="url(#catCoat)" />
-        {/* White tuxedo chest bib */}
-        <path d="M30 41 C28 49, 29 58, 34 61 C38 58, 39 49, 36 41 Z" fill="url(#catChest)" />
-        {/* Front legs & paws */}
-        <rect x="29" y="54" width="4.5" height="15.5" rx="2.2" fill="#334155" className="pet-leg-left" />
-        <rect x="36" y="54" width="4.5" height="15.5" rx="2.2" fill="#334155" className="pet-leg-right" />
-        <ellipse cx="31.2" cy="70.5" rx="3" ry="1.9" fill="#f1f5f9" />
-        <ellipse cx="38.2" cy="70.5" rx="3" ry="1.9" fill="#f1f5f9" />
-        {/* Head */}
-        <g className="pet-head">
-          {/* Pointed ears with inner pink */}
-          <polygon points="21,23 19,9 29,18" fill="#1e293b" className="pet-ear-left" />
-          <polygon points="22,21 21,12 27,18" fill="#fda4af" opacity="0.65" className="pet-ear-left" />
-          <polygon points="45,23 47,9 37,18" fill="#1e293b" className="pet-ear-right" />
-          <polygon points="44,21 45,12 39,18" fill="#fda4af" opacity="0.65" className="pet-ear-right" />
-          {/* Cranium & cheeks */}
-          <ellipse cx="33" cy="28" rx="13.5" ry="11.5" fill="url(#catCoat)" />
-          <ellipse cx="33" cy="33" rx="6" ry="4.5" fill="url(#catChest)" />
-          {/* Expressive amber/green eyes with pupils & catchlight */}
-          <ellipse cx="27.5" cy="26.5" rx="2.7" ry="2.8" fill="#34d399" />
-          <ellipse cx="38.5" cy="26.5" rx="2.7" ry="2.8" fill="#34d399" />
-          <ellipse cx="27.5" cy="26.5" rx="1.2" ry="2.2" fill="#0f172a" />
-          <ellipse cx="38.5" cy="26.5" rx="1.2" ry="2.2" fill="#0f172a" />
-          <circle cx="28.3" cy="25.5" r="0.8" fill="#ffffff" />
-          <circle cx="39.3" cy="25.5" r="0.8" fill="#ffffff" />
-          {/* Nose & mouth */}
-          <polygon points="33,31 31.3,33 34.7,33" fill="#fb7185" />
-          <path d="M30 34.5 Q31.5 36 33 34 Q34.5 36 36 34.5" stroke="#334155" strokeWidth="1.1" fill="none" strokeLinecap="round" />
-          {/* Whiskers */}
-          <line x1="17" y1="30" x2="25" y2="31" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
-          <line x1="16" y1="33" x2="25" y2="33" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
-          <line x1="41" y1="31" x2="49" y2="30" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
-          <line x1="41" y1="33" x2="50" y2="33" stroke="#cbd5e1" strokeWidth="0.8" opacity="0.7" />
-        </g>
-      </g>
-    </svg>
-  );
+  return visiblePets.map((pet, index) => (
+    <PetCompanion
+      key={pet.id}
+      pet={pet}
+      index={index}
+      preferences={preferences}
+      isLead={index === 0}
+      snippets={snippets}
+      setSnippets={setSnippets}
+      drawerOpen={openPetId === pet.id}
+      setDrawerOpen={(open) => setOpenPetId(open ? pet.id : null)}
+    />
+  ));
 }
 
-export default function CodingPet() {
-  const { state, showToast } = useApp();
-  const petConfig = state.config?.codingPet || { enabled: true, petType: 'cat', name: 'Byte' };
-  const isEnabled = petConfig.enabled !== false;
-  const petType = PET_META[petConfig.petType] ? petConfig.petType : 'cat';
-  const petName = (petConfig.name || 'Byte').trim() || 'Byte';
-
-  const [pos, setPos] = useState(loadInitialPos);
+function PetCompanion({ pet, index, preferences, isLead, snippets, setSnippets, drawerOpen, setDrawerOpen }) {
+  const { state, dispatch, showToast, handleRunCode, handleSendMessage } = useApp();
+  const petType = pet.type;
+  const petName = getPetName(pet);
+  const { label, speed, cadence } = PET_TYPES[petType];
+  const { movement, typingReactions, runReactions } = preferences;
+  const [home, setHome] = useState(() => loadInitialPos(pet.id, index));
+  const [pos, setPos] = useState(home);
   const [isDragging, setIsDragging] = useState(false);
-  const [isWalking, setIsWalking] = useState(false);
+  const [walkDuration, setWalkDuration] = useState(0);
   const [facing, setFacing] = useState(1);
   const [isTyping, setIsTyping] = useState(false);
   const [actionIdx, setActionIdx] = useState(0);
   const [reaction, setReaction] = useState(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [snippets, setSnippets] = useState(loadPetSnippets);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newCode, setNewCode] = useState('');
   const [copiedId, setCopiedId] = useState(null);
 
-  const idleTimerRef = useRef(null);
-  const reactionTimerRef = useRef(null);
-  const tapTimerRef = useRef(null);
-  const walkTimerRef = useRef(null);
-  const walkEndRef = useRef(null);
-  const walkingRef = useRef(false);
-  const dragStateRef = useRef({ active: false, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
+  const isWalking = walkDuration > 0;
+  const reducedMotion = useRef(window.matchMedia('(prefers-reduced-motion: reduce)'));
+  const restingRef = useRef(false);
+  const reactionTimer = useRef(null);
+  const copyTimer = useRef(null);
+  const dragRef = useRef(null);
+  const draggedRef = useRef(false);
   const wrapRef = useRef(null);
+  const buttonRef = useRef(null);
+  const pocketRef = useRef(null);
+  const lastRunStatus = useRef(state.executionStatus);
+  const closePocket = useEffectEvent(() => setDrawerOpen(false));
 
-  // Persist snippets
-  useEffect(() => {
-    try {
-      localStorage.setItem(SNIPPETS_STORAGE_KEY, JSON.stringify(snippets));
-    } catch {}
-  }, [snippets]);
+  const stopWalking = () => {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return pos;
+    const visible = clampPos(rect.left, rect.top);
+    setWalkDuration(0);
+    setPos(visible);
+    return visible;
+  };
 
-  // Keep pet inside viewport on resize
   useEffect(() => {
-    const onResize = () => setPos((p) => clampPos(p.x, p.y));
+    const onResize = () => {
+      const rect = wrapRef.current?.getBoundingClientRect();
+      if (rect) setPos(clampPos(rect.left, rect.top));
+      setWalkDuration(0);
+      setHome((current) => clampPos(current.x, current.y));
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Wander in short, irregular walks. Pause during a drag or while the snippet pocket is open.
   useEffect(() => {
-    if (!isEnabled || drawerOpen) return undefined;
-    let cancelled = false;
+    if (movement === 'still' || drawerOpen || isDragging) return;
+    let timer;
     const schedule = () => {
-      walkTimerRef.current = window.setTimeout(() => {
-        if (cancelled) return;
-        if (dragStateRef.current.active) {
+      const rest = movement === 'quiet' ? 16000 : 5200;
+      timer = window.setTimeout(() => {
+        if (document.hidden || reducedMotion.current.matches || dragRef.current || restingRef.current) {
           schedule();
           return;
         }
-        const dx = (Math.random() < 0.5 ? -1 : 1) * (55 + Math.random() * 105);
-        const dy = (Math.random() - 0.5) * 76;
-        walkingRef.current = true;
-        setIsWalking(true);
-        setPos((current) => {
-          const next = clampPos(current.x + dx, current.y + dy);
-          setFacing(next.x >= current.x ? 1 : -1);
-          return next;
-        });
-        walkEndRef.current = window.setTimeout(() => {
-          walkingRef.current = false;
-          setIsWalking(false);
+
+        const rect = wrapRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const origin = clampPos(rect.left, rect.top);
+        const distance = 30 + Math.random() * 66;
+        const direction = Math.random() < 0.5 ? -1 : 1;
+        const leash = 105;
+        const targetX = Math.min(home.x + leash, Math.max(home.x - leash, origin.x + distance * direction));
+        const target = clampPos(targetX, origin.y);
+        const walkDistance = Math.abs(target.x - origin.x);
+        if (walkDistance < 15) {
           schedule();
-        }, 1900);
-      }, 3600 + Math.random() * 4200);
+          return;
+        }
+
+        const duration = Math.round(180 + (walkDistance / speed) * 1000);
+        setFacing(target.x < origin.x ? 1 : -1);
+        setWalkDuration(duration);
+        setPos(target);
+        timer = window.setTimeout(() => {
+          setWalkDuration(0);
+          schedule();
+        }, duration);
+      }, rest + Math.random() * 6500 + index * 450);
     };
     schedule();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(walkTimerRef.current);
-      window.clearTimeout(walkEndRef.current);
-      walkingRef.current = false;
-      setIsWalking(false);
-    };
-  }, [isEnabled, drawerOpen]);
+    return () => window.clearTimeout(timer);
+  }, [drawerOpen, home, index, isDragging, movement, speed]);
 
-  // Typing activity: perform in-place actions ONLY while typing, stop completely when idle
   useEffect(() => {
-    if (!isEnabled) return;
-
-    const handleTyping = () => {
-      setIsTyping((wasTyping) => {
-        if (!wasTyping) {
-          setActionIdx((prev) => (prev + 1) % TYPING_ACTIONS.length);
-        }
-        return true;
-      });
-
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-      idleTimerRef.current = setTimeout(() => {
+    if (!typingReactions || movement === 'still') return;
+    let idleTimer;
+    const onTyping = () => {
+      if (!idleTimer) setActionIdx((previous) => (previous + 1) % TYPING_ACTIONS.length);
+      setIsTyping(true);
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        idleTimer = undefined;
         setIsTyping(false);
-      }, 1000);
+      }, 950);
     };
-
-    window.addEventListener('fullcode-typing-activity', handleTyping);
+    window.addEventListener('fullcode-typing-activity', onTyping);
     return () => {
-      window.removeEventListener('fullcode-typing-activity', handleTyping);
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      window.clearTimeout(idleTimer);
+      window.removeEventListener('fullcode-typing-activity', onTyping);
     };
-  }, [isEnabled]);
+  }, [movement, typingReactions]);
 
-  // Close snippet pocket on outside click
   useEffect(() => {
     if (!drawerOpen) return;
-    const onOutside = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
-        setDrawerOpen(false);
-      }
+    pocketRef.current?.querySelector('button')?.focus();
+    const onOutside = (event) => {
+      if (!wrapRef.current?.contains(event.target)) closePocket();
     };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      closePocket();
+      buttonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [drawerOpen]);
 
-  // Dragging handlers
-  const handlePointerDown = (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    window.clearTimeout(walkEndRef.current);
-    walkingRef.current = false;
-    setIsWalking(false);
-    const visibleRect = wrapRef.current?.getBoundingClientRect();
-    const visiblePos = visibleRect ? clampPos(visibleRect.left, visibleRect.top) : pos;
-    setPos(visiblePos);
-    dragStateRef.current = {
-      active: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: visiblePos.x,
-      origY: visiblePos.y,
-      moved: false,
-    };
-
-    const onMove = (ev) => {
-      const dx = ev.clientX - dragStateRef.current.startX;
-      const dy = ev.clientY - dragStateRef.current.startY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-        dragStateRef.current.moved = true;
-        setIsDragging(true);
-      }
-      if (dragStateRef.current.moved) {
-        setFacing(dx >= 0 ? 1 : -1);
-        setPos(clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy));
-      }
-    };
-
-    const onUp = (ev) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      if (dragStateRef.current.moved) {
-        const dx = ev.clientX - dragStateRef.current.startX;
-        const dy = ev.clientY - dragStateRef.current.startY;
-        const finalPos = clampPos(dragStateRef.current.origX + dx, dragStateRef.current.origY + dy);
-        setPos(finalPos);
-        try {
-          localStorage.setItem(PET_POS_STORAGE_KEY, JSON.stringify(finalPos));
-        } catch {}
-        setTimeout(() => setIsDragging(false), 30);
-      }
-      dragStateRef.current.active = false;
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-
-  const triggerReaction = useCallback(() => {
-    const pick = CLICK_REACTIONS[Math.floor(Math.random() * CLICK_REACTIONS.length)];
-    setReaction(pick);
-    if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
-    reactionTimerRef.current = setTimeout(() => setReaction(null), 2000);
+  const announce = useCallback((nextReaction) => {
+    setReaction(nextReaction);
+    window.clearTimeout(reactionTimer.current);
+    reactionTimer.current = window.setTimeout(() => setReaction(null), nextReaction.duration ?? 2400);
   }, []);
 
-  // Single tap -> interact only; Double tap -> open/close Snippet Pocket
-  const handlePetClick = () => {
-    if (dragStateRef.current.moved || isDragging) return;
-    if (tapTimerRef.current) clearTimeout(tapTimerRef.current);
-    tapTimerRef.current = setTimeout(() => {
-      tapTimerRef.current = null;
-      triggerReaction();
-    }, 320);
+  useEffect(() => {
+    const status = state.executionStatus;
+    const previous = lastRunStatus.current;
+    lastRunStatus.current = status;
+    if (!isLead || !runReactions || previous === status || drawerOpen) return;
+    if (status !== 'success' && status !== 'error') return;
+    const timer = window.setTimeout(() => {
+      announce(status === 'success'
+        ? { anim: 'pounce', text: 'Run completed!' }
+        : { anim: 'nod', text: 'Run failed. Open my pocket for help.', duration: 4400 });
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [announce, drawerOpen, isLead, runReactions, state.executionStatus]);
+
+  useEffect(() => () => {
+    window.clearTimeout(reactionTimer.current);
+    window.clearTimeout(copyTimer.current);
+  }, []);
+
+  const handlePointerDown = (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const visible = stopWalking();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    draggedRef.current = false;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origin: visible,
+    };
   };
 
-  const handlePetDoubleClick = () => {
-    if (dragStateRef.current.moved || isDragging) return;
-    if (tapTimerRef.current) {
-      clearTimeout(tapTimerRef.current);
-      tapTimerRef.current = null;
-    }
-    triggerReaction();
-    setDrawerOpen((prev) => !prev);
+  const handlePointerMove = (event) => {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!draggedRef.current && Math.hypot(dx, dy) < 5) return;
+    draggedRef.current = true;
+    setIsDragging(true);
+    if (drawerOpen) setDrawerOpen(false);
+    if (Math.abs(dx) > 5) setFacing(dx < 0 ? 1 : -1);
+    drag.position = clampPos(drag.origin.x + dx, drag.origin.y + dy);
+    setPos(drag.position);
+  };
+
+  const finishDrag = (event) => {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    dragRef.current = null;
+    setIsDragging(false);
+    if (!drag.position) return;
+    setHome(drag.position);
+    if (state.incognitoMode) return;
+    try {
+      localStorage.setItem(petPositionKey(pet.id), JSON.stringify(drag.position));
+    } catch {}
+  };
+
+  const triggerReaction = () => announce(CLICK_REACTIONS[Math.floor(Math.random() * CLICK_REACTIONS.length)]);
+
+  const togglePocket = () => {
+    stopWalking();
+    setReaction(null);
+    setDrawerOpen(!drawerOpen);
+  };
+
+  const askAssistant = () => {
+    setDrawerOpen(false);
+    dispatch({ type: 'SET_SIDEBAR', payload: true });
+    const prompt = canExplainError ? 'Explain the latest run error.' : 'Explain my code.';
+    handleSendMessage(prompt, canExplainError ? 'error' : 'code');
+  };
+
+  const runCode = () => {
+    setDrawerOpen(false);
+    handleRunCode();
+  };
+
+  const viewOutput = () => {
+    setDrawerOpen(false);
+    dispatch({ type: 'SET_TERMINAL_HIDDEN', payload: false });
+    dispatch({ type: 'SET_TERMINAL_TAB', payload: 'output' });
   };
 
   const handleSaveCurrentCode = () => {
@@ -540,7 +331,7 @@ export default function CodingPet() {
     }
     const lang = state.detectedLanguage?.name || activeFile?.language?.name || 'Code';
     const item = {
-      id: `pet-snip-${Date.now()}`,
+      id: `pet-snip-${createPetId()}`,
       title: `${activeFile?.name || 'Snippet'} (${state.selectedCode?.trim() ? 'Selection' : 'File'})`,
       language: lang.toLowerCase(),
       code: codeToSave,
@@ -555,7 +346,7 @@ export default function CodingPet() {
     if (!newTitle.trim() || !newCode.trim()) return;
     const lang = state.detectedLanguage?.name?.toLowerCase() || 'code';
     const item = {
-      id: `pet-snip-${Date.now()}`,
+      id: `pet-snip-${createPetId()}`,
       title: newTitle.trim(),
       language: lang,
       code: newCode,
@@ -568,16 +359,22 @@ export default function CodingPet() {
   };
 
   const handleInsertSnippet = (snip) => {
-    window.dispatchEvent(new CustomEvent('fullcode-insert-snippet', { detail: { code: snip.code } }));
-    triggerReaction();
-    showToast(`Inserted "${snip.title}" into editor`);
+    const detail = { code: snip.code, inserted: false };
+    window.dispatchEvent(new CustomEvent('fullcode-insert-snippet', { detail }));
+    if (!detail.inserted) {
+      showToast('Open an editable code file before inserting a snippet.');
+      return;
+    }
+    setDrawerOpen(false);
+    announce({ anim: 'nod', text: 'Snippet inserted.' });
   };
 
   const handleCopySnippet = async (snip) => {
     try {
       await navigator.clipboard.writeText(snip.code);
       setCopiedId(snip.id);
-      setTimeout(() => setCopiedId(null), 1500);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedId(null), 1500);
     } catch {}
   };
 
@@ -585,20 +382,38 @@ export default function CodingPet() {
     setSnippets((prev) => prev.filter((s) => s.id !== id));
   };
 
-  if (!isEnabled) return null;
-
-  const currentAction = isTyping ? TYPING_ACTIONS[actionIdx] : 'idle';
-  const openBelow = typeof window !== 'undefined' && pos.y < 360;
-  const openRight = typeof window !== 'undefined' && pos.x < 320;
+  const typing = typingReactions && isTyping && !isWalking && !isDragging;
+  const currentAction = TYPING_ACTIONS[actionIdx];
+  const viewHeight = window.innerHeight;
+  const openBelow = pos.y - 8 < viewHeight - pos.y - 98;
+  const pocketWidth = Math.min(320, window.innerWidth - 24);
+  const pocketLeft = Math.max(12, Math.min(pos.x + 45 - pocketWidth / 2, window.innerWidth - pocketWidth - 12));
+  const pocketHeight = Math.max(110, (openBelow ? viewHeight - pos.y - 98 : pos.y - 8) - 12);
+  const runPending = ['running', 'compiling'].includes(state.executionStatus);
+  const activeFile = state.files?.find((file) => file.id === state.activeFileId);
+  const canUseCode = Boolean(activeFile?.content?.trim() && !activeFile.name?.endsWith('.ipynb'));
+  const canExplainError = state.executionStatus === 'error' && Boolean(state.stderr || state.compileOutput)
+    && (!state.lastRunFileId || state.lastRunFileId === activeFile?.id);
 
   return (
     <div
-      className={`coding-pet-anchor ${openBelow ? 'pop-below' : 'pop-above'} ${openRight ? 'align-left' : 'align-right'} ${isDragging ? 'dragging' : ''} ${isWalking ? 'walking' : ''}`}
-      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+      className={`coding-pet-anchor ${openBelow ? 'pop-below' : 'pop-above'} ${isWalking ? 'walking' : ''} ${drawerOpen ? 'pocket-open' : ''} ${movement === 'still' ? 'motion-still' : ''}`}
+      style={{
+        transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+        '--pet-walk-time': `${walkDuration}ms`,
+        '--pet-cadence': `${cadence}ms`,
+        '--pet-pocket-left': `${pocketLeft - pos.x}px`,
+        '--pet-pocket-height': `${pocketHeight}px`,
+      }}
       ref={wrapRef}
+      onPointerEnter={() => {
+        restingRef.current = true;
+        if (isWalking && !dragRef.current) stopWalking();
+      }}
+      onPointerLeave={() => { restingRef.current = false; }}
     >
       {/* Speech Bubble Reaction */}
-      {reaction && (
+      {reaction && !drawerOpen && !isDragging && (
         <div className="coding-pet-bubble" role="status">
           <span>{reaction.text}</span>
         </div>
@@ -606,7 +421,7 @@ export default function CodingPet() {
 
       {/* Snippet Pocket Popover (opened on Double Tap) */}
       {drawerOpen && (
-        <div className="coding-pet-pocket" role="dialog" aria-label={`${petName}'s Snippet Pocket`}>
+        <div className="coding-pet-pocket" role="dialog" aria-label={`${petName}'s Pocket`} ref={pocketRef}>
           <div className="pet-pocket-header">
             <div className="pet-pocket-title">
               <Heart size={20} aria-hidden="true" />
@@ -616,13 +431,27 @@ export default function CodingPet() {
               </div>
             </div>
             <div className="pet-pocket-header-actions">
-              <button type="button" className="pet-mini-btn" onClick={triggerReaction} title="Interact">
-                <Heart size={13} />
-              </button>
-              <button type="button" className="pet-mini-btn" onClick={() => setDrawerOpen(false)} title="Close">
+              <button type="button" className="pet-mini-btn" onClick={() => { setDrawerOpen(false); buttonRef.current?.focus(); }} title="Close pocket" aria-label="Close pocket">
                 <X size={13} />
               </button>
             </div>
+          </div>
+
+          <div className="pet-pocket-actions pet-helper-actions" aria-label="Coding tools">
+            <button type="button" className="pet-save-btn" onClick={runCode} disabled={!canUseCode || runPending}>
+              <Play size={12} /> Run code
+            </button>
+            <button type="button" className="pet-save-btn" onClick={viewOutput}>
+              <Terminal size={12} /> Show output
+            </button>
+            <button
+              type="button"
+              className="pet-save-btn"
+              onClick={askAssistant}
+              disabled={!canUseCode || state.chatTyping}
+            >
+              <Sparkles size={12} /> {canExplainError ? 'Explain error' : 'Explain code'}
+            </button>
           </div>
 
           <div className="pet-pocket-actions">
@@ -693,14 +522,27 @@ export default function CodingPet() {
       {/* Full-Shape Draggable Pet (No Circle Container) */}
       <button
         type="button"
-        className={`coding-pet-avatar ${isDragging ? 'dragging' : ''} ${isWalking ? 'walking' : ''} ${isTyping ? `typing action-${currentAction}` : ''} ${reaction ? `react-${reaction.anim}` : ''}`}
+        className={`coding-pet-avatar ${isDragging ? 'dragging' : ''} ${isWalking ? 'walking' : ''} ${typing ? `typing action-${currentAction}` : ''} ${!isWalking && !typing && !reaction ? 'resting' : ''} ${reaction ? `react-${reaction.anim}` : ''}`}
+        data-pet-type={petType}
+        ref={buttonRef}
         onPointerDown={handlePointerDown}
-        onClick={handlePetClick}
-        onDoubleClick={handlePetDoubleClick}
-        title={`${petName} (${PET_META[petType].label}) · Drag to move · Tap to interact · Double-tap for snippets`}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onLostPointerCapture={finishDrag}
+        onClick={(event) => {
+          if (event.detail === 0) togglePocket();
+          else if (!draggedRef.current && event.detail === 1) triggerReaction();
+        }}
+        onDoubleClick={() => { if (!draggedRef.current) togglePocket(); }}
+        title={`${petName} (${label}) · Drag to move · Click to interact · Double-click or press Enter for the pocket`}
         aria-label={`Coding Pet ${petName}`}
+        aria-haspopup="dialog"
+        aria-expanded={drawerOpen}
       >
-        <span className="pet-facing" style={{ '--pet-facing': facing }}><PetSvg petType={petType} /></span>
+        <span className="pet-facing" style={{ '--pet-facing': facing }}>
+          <PetArt petType={petType} walking={isWalking} />
+        </span>
       </button>
     </div>
   );

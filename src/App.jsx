@@ -26,6 +26,7 @@ import DsaVisualizerModal from './components/DsaVisualizerModal';
 import CommandPaletteModal from './components/CommandPaletteModal';
 import SharedWorkspaceBanner from './components/SharedWorkspaceBanner';
 import SettingsPage from './pages/SettingsPage';
+import PetsPage from './pages/PetsPage';
 import NotebookSetupPage from './pages/NotebookSetupPage';
 import ExamTestPage from './pages/ExamTestPage';
 import TemplatesPage from './pages/TemplatesPage';
@@ -1335,6 +1336,7 @@ function AppContent() {
 
 function AppRouter() {
   const { state, dispatch } = useApp();
+  if (state.currentPage === 'pets') return <PetsPage />;
   if (state.currentPage === 'settings') {
     return <SettingsPage />;
   }

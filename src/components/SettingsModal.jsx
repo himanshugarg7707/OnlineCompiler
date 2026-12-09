@@ -166,6 +166,7 @@ export default function SettingsModal() {
     state,
     dispatch,
     handleUpdateConfig,
+    navigateToPage,
     handleSelectLanguage,
     handleSwitchUser,
     handleLogoutUser,
@@ -979,21 +980,6 @@ export default function SettingsModal() {
 
             <div className="setting-row">
               <div className="setting-info">
-                <span className="setting-label">Inline AI Autocomplete (Copilot Ghost Text)</span>
-                <span className="setting-desc">Predictive gray text suggestions as you code. Press Tab to accept.</span>
-              </div>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={localConfig.inlineAiAutocomplete !== false}
-                  onChange={(e) => handleConfigChange('inlineAiAutocomplete', e.target.checked)}
-                />
-                <span className="toggle-slider" />
-              </label>
-            </div>
-
-            <div className="setting-row">
-              <div className="setting-info">
                 <span className="setting-label">Code Minimap</span>
                 <span className="setting-desc">Show miniature code overview scrollbar</span>
               </div>
@@ -1080,19 +1066,15 @@ export default function SettingsModal() {
 
             <div className="setting-row">
               <div className="setting-info">
-                <span className="setting-label">Lucia AI (Gemini)</span>
-                <span className="setting-desc">
-                  Use Gemini for live code help. Add the API key in Settings → AI & Diagnostics.
-                </span>
+                <span className="setting-label">AI Assistant</span>
+                <span className="setting-desc">Provider, autocomplete, and response preferences</span>
               </div>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={localConfig.aiProvider !== 'mock'}
-                  onChange={(e) => handleConfigChange('aiProvider', e.target.checked ? 'gemini' : 'mock')}
-                />
-                <span className="toggle-slider" />
-              </label>
+              <button type="button" className="btn-storage-action backup" onClick={() => {
+                dispatch({ type: 'TOGGLE_SETTINGS' });
+                navigateToPage('settings', 'ai');
+              }}>
+                Open AI settings
+              </button>
             </div>
 
             <div className="setting-row">

@@ -1212,16 +1212,16 @@ export default function CodeEditor() {
     };
 
     const handleInsertSnippet = (e) => {
-      const snippetCode = e.detail?.code;
-      if (!snippetCode || !editorRef.current) return;
+      const detail = e.detail;
       const editor = editorRef.current;
+      if (!detail?.code || detail.inserted || !editor || editor.getRawOptions().readOnly) return;
+
       const selection = editor.getSelection();
-      if (selection) {
-        editor.executeEdits('coding-pet-snippet', [
-          { range: selection, text: snippetCode, forceMoveMarkers: true },
-        ]);
-        editor.focus();
-      }
+      if (!selection) return;
+      detail.inserted = editor.executeEdits('coding-pet-snippet', [
+        { range: selection, text: detail.code, forceMoveMarkers: true },
+      ]);
+      if (detail.inserted) editor.focus();
     };
 
     window.addEventListener('editor-jump-to-line', handleJump);
